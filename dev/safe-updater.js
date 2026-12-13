@@ -8,15 +8,16 @@ function createSafeUpdater(d) {
   function read(){const v=d.get(J,null);if(v===null)return null;if(typeof v!=="string")throw Error("Invalid journal");const j=JSON.parse(v);if(j.schema!==1||!version(j.target)||!Number.isSafeInteger(j.firstSeen)||j.firstSeen<0||!Number.isInteger(j.attempts)||j.attempts<0||j.attempts>2||!Number.isSafeInteger(j.lastAttempt)||j.lastAttempt<0||!["waiting","reload_requested","loaded"].includes(j.status))throw Error("Invalid journal");return j;}
   function write(k,v){const raw=JSON.stringify(v);d.set(k,raw);if(d.get(k,null)!==raw)throw Error("Storage readback failed");}
   function report(s){try{d.report?.(s);}catch(_){}return s;}
-  let retryAt=0;
-  function observe(target){try{if(!version(target)||!version(d.running))return report("invalid_version");let j=read();if(j&&cmp(d.running,j.target)>=0&&j.status!=="loaded"){j={...j,status:"loaded"};write(J,j);}
+  let retryAt=0, observedTarget=null, observedAt=-1;
+  function observe(target){observedTarget=null;observedAt=-1;try{if(!version(target)||!version(d.running))return report("invalid_version");let j=read();if(j&&cmp(d.running,j.target)>=0&&j.status!=="loaded"){j={...j,status:"loaded"};write(J,j);}
     if(cmp(target,d.running)<=0)return report("current");
     if(j&&cmp(target,j.target)<0)return report("older_remote_ignored");
     if(!j||cmp(target,j.target)>0){write(J,{schema:1,target,firstSeen:d.now(),lastAttempt:0,attempts:0,status:"waiting"});retryAt=0;}
-    return report("update_seen");
+    observedTarget=target;observedAt=d.now();return report("update_seen");
   }catch(_){return report("journal_error");}}
   function checkpoint(){try{const j=read();if(!j)return "idle";if(cmp(d.running,j.target)>=0){if(j.status!=="loaded")write(J,{...j,status:"loaded"});return "loaded";}
     if(j.attempts>=2)return "attempt_limit";
+    if(observedTarget!==j.target||d.now()<observedAt||d.now()-observedAt>35*60*1000)return "remote_unconfirmed";
     const n=d.now();if(n<j.firstSeen||n<j.lastAttempt||n<retryAt||n-j.firstSeen<H||(j.attempts&&n-j.lastAttempt<H))return "waiting";
     if(d.safe()!==true)return "unsafe";
     retryAt=n+M;
