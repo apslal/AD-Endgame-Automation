@@ -10,7 +10,7 @@ function integrate(source, core, adapter, version) {
  const hook=`
 // Development candidate: explicitly enabled only after single-tab confirmation.
 // Never execute code received from the network.
-let updater=null, updateLock=false, updateBoundary=null, updateAck=null, updateWaiting=false, updateFailedCycle=null, updateStatus='disabled', updateReloading=false;
+let updater=null, updateLock=false, updateBoundary=null, updateAck=null, updateWaiting=false, updateFailedCycle=null, updateDrainAt=0, updateStatus='disabled', updateReloading=false;
 const UPDATE_OPT='AD_safe_reload_opt_in_v1';
 function updateEnabled(){try{return GM_getValue(UPDATE_OPT,false)===true;}catch(_){return false;}}
 function updateSafe(){
@@ -49,7 +49,10 @@ function updateCheckpoint(){
  updateStatus=result;
  if(result==='reload_requested'){updateReloading=true;return true;}
  if(result==='unsafe'&&monitorToken&&!updateAckValid()){
-  if(requestUpdateBackup())return true;
+  if(monitorBusy||monitorQueue.length){
+   if(!updateDrainAt)updateDrainAt=Date.now();
+   if(Date.now()-updateDrainAt<30000)return true;
+  }else if(requestUpdateBackup())return true;
   updateFailedCycle=cycle;
  }
  if(result==='blocked')updateFailedCycle=cycle;
@@ -60,7 +63,7 @@ function initUpdate(){
  try{
   if(!game.player||integrated.error||integrated.step1.fault()||integrated.step2.fault()||resetCheckedCycle!==key(game.player))return;
   const running=GM_info.script.version;
-  updater=createSafeUpdater({running,now:Date.now,get:GM_getValue,set:GM_setValue,safe:()=>updateSafe()&&updateAckValid(),prepare:()=>saveAtCheckpoint(game,localStorage,updateFlush,()=>updateSafe()&&updateAckValid()),reload:()=>{updateReloading=true;location.reload();},report:s=>{updateStatus=s;}});
+  updater=createSafeUpdater({running,now:Date.now,get:GM_getValue,set:GM_setValue,safe:()=>updateSafe()&&updateAckValid(),prepare:()=>saveAtCheckpoint(game,localStorage,updateFlush,()=>updateSafe()&&updateAckValid()),reload:()=>{updateReloading=true;try{location.reload();}catch(e){updateReloading=false;throw e;}},report:s=>{updateStatus=s;}});
   startRemotePoll(GM_xmlhttpRequest,v=>{if(updater)updater.observe(v);},setInterval);
  }catch(e){updateStatus='init_failed';console.warn('[AD updater]',e);}
 }
@@ -70,7 +73,7 @@ try{
 }catch(_){}
 `;
  s=once(s,"function run(){",inline+"\n"+hook+"\nfunction run(){");
- s=once(s,"if(p!==ref||k!==cycle){owned=[];","if(p!==ref||k!==cycle){updateBoundary=ref&&cycle!==k?k:null;updateAck=null;owned=[];");
+ s=once(s,"if(p!==ref||k!==cycle){owned=[];","if(p!==ref||k!==cycle){updateBoundary=ref&&cycle!==k?k:null;updateAck=null;updateDrainAt=0;owned=[];");
  s=once(s,"if(resetCheckedCycle!==k){verifyResetJournal(p);resetCheckedCycle=k;}integrated.resetReady=false;","if(resetCheckedCycle!==k){verifyResetJournal(p);resetCheckedCycle=k;}if(updateCheckpoint())return;updateBoundary=null;integrated.resetReady=false;");
  s=once(s,"function run(){if(busy||","function run(){if(updateReloading||busy||");
  const tail='if(integrated.step1&&integrated.step2){setInterval(run,250);setInterval(monitorTick,1000);run();monitorTick();}else console.error("[AD v4.3] 모듈 초기화 실패: 기존 스크립트 비활성화 후 새로고침");';
