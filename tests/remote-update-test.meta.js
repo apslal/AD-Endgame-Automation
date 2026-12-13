@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         AD Endgame Remote Update Test
 // @namespace    AD-Endgame-Remote-Update-Test
-// @version      1.0.0
+// @version      1.0.1
 // @description  Safe update test on example.com only
 // @match        https://example.com/*
 // @grant        none
