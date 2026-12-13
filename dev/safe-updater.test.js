@@ -7,15 +7,15 @@ function runTests(create,parse) {
     return {deps,values,advance:t=>clock+=t,safe:v=>good=v,broken:v=>broken=v,readback:v=>readback=v,reloads:()=>reloads,prepares:()=>prepares};}
   let e=env(),u=create(e.deps);
   assert(u.observe("4.3"),"current");assert(u.observe("4.4"),"update_seen");assert(u.checkpoint(),"waiting");
-  e.advance(H);e.safe(false);assert(u.checkpoint(),"unsafe");assert(e.prepares(),0);
+  e.advance(H);u.observe("4.4");e.safe(false);assert(u.checkpoint(),"unsafe");assert(e.prepares(),0);
   e.safe(true);e.broken(true);assert(u.checkpoint(),"blocked");assert(e.reloads(),0);
-  e.broken(false);e.advance(1800000);e.readback(false);assert(u.checkpoint(),"blocked");assert(e.reloads(),0);
-  e.readback(true);e.advance(1800000);assert(u.checkpoint(),"reload_requested");assert(e.reloads(),1);
-  u=create(e.deps);assert(u.checkpoint(),"waiting");e.advance(H);assert(u.checkpoint(),"reload_requested");assert(e.reloads(),2);
+  e.broken(false);e.advance(1800000);u.observe("4.4");e.readback(false);assert(u.checkpoint(),"blocked");assert(e.reloads(),0);
+  e.readback(true);e.advance(1800000);u.observe("4.4");assert(u.checkpoint(),"reload_requested");assert(e.reloads(),1);
+  u=create(e.deps);assert(u.checkpoint(),"remote_unconfirmed");u.observe("4.4");assert(u.checkpoint(),"waiting");e.advance(H);u.observe("4.4");assert(u.checkpoint(),"reload_requested");assert(e.reloads(),2);
   u=create(e.deps);e.advance(H);assert(u.checkpoint(),"attempt_limit");assert(e.reloads(),2);
   assert(u.observe("4.3.5"),"older_remote_ignored");assert(u.checkpoint(),"attempt_limit");
   e.deps.running="4.4";u=create(e.deps);assert(u.checkpoint(),"loaded");assert(e.reloads(),2);
-  assert(u.observe("4.5"),"update_seen");assert(u.checkpoint(),"waiting");
+  assert(u.observe("4.5"),"update_seen");assert(u.checkpoint(),"waiting");e.advance(H);assert(u.checkpoint(),"remote_unconfirmed");u.observe(null);assert(u.checkpoint(),"remote_unconfirmed");
   e.values.set("AD_safe_update_journal_v1","not-json");assert(u.checkpoint(),"blocked");assert(e.reloads(),2);
   assert(u.observe("bad"),"invalid_version");
   const base="https://raw.githubusercontent.com/apslal/AD-Endgame-Automation/main";
