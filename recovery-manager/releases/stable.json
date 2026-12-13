@@ -1,0 +1,12 @@
+{
+  "payload": {
+    "schema": 1,
+    "channel": "stable",
+    "version": "4.3",
+    "scriptUrl": "https://raw.githubusercontent.com/apslal/AD-Endgame-Automation/ad-recovery-manager-dev/recovery-manager/releases/ad-endgame-v4.3.js",
+    "sha256": "6fc0db4f6dcbeb18c325378ab52ea9d199036d92d3aba5a1bd211092e2cf2b29",
+    "minimumManagerVersion": "0.2.0",
+    "releaseNotes": "Initial managed compatibility baseline; same game automation logic as the reviewed v4.3 source."
+  },
+  "signature": "ajHgScNpO3MsOoK7MvoU72MrTA1r0IAMXDeL7wBeZV/KQWHOFOA7YfRw7POQ6GASO6908ozRr5nuhCzquX6EdA=="
+}
