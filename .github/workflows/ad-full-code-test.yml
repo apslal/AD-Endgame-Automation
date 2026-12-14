@@ -1,0 +1,33 @@
+name: AD full-code isolated test release
+on:
+  push:
+    branches: [ad-full-code-test]
+    paths: [recovery-manager/full-code-test/candidate.js]
+permissions:
+  contents: write
+concurrency:
+  group: ad-full-code-test-release
+  cancel-in-progress: false
+jobs:
+  publish-test:
+    if: github.repository == 'apslal/AD-Endgame-Automation' && github.ref == 'refs/heads/ad-full-code-test'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Test candidate without signing secret
+        env:
+          AD_CANDIDATE_FILE: recovery-manager/full-code-test/candidate.js
+        run: |
+          node --check "$AD_CANDIDATE_FILE"
+          node --test recovery-manager/full-code-test/generator-armageddon.test.cjs
+      - name: Sign and publish test channel only
+        env:
+          AD_FULL_TEST_SIGNING_KEY: ${{ secrets.AD_FULL_TEST_SIGNING_KEY }}
+        run: |
+          node recovery-manager/full-code-test/sign-full-test.cjs
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add recovery-manager/releases/full-test.json recovery-manager/releases/ad-endgame-v*.js
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m 'Publish signed AD TEST full-code release'
+          git push origin HEAD:refs/heads/ad-full-code-test
