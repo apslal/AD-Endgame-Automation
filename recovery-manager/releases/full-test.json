@@ -1,0 +1,12 @@
+{
+  "payload": {
+    "schema": 1,
+    "channel": "full-test",
+    "version": "4.3.5",
+    "scriptUrl": "https://raw.githubusercontent.com/apslal/AD-Endgame-Automation/ad-full-code-test/recovery-manager/releases/ad-endgame-v4.3.5.js",
+    "sha256": "296db92ba561213fab2f3108f07aadaeb9d95087bb80705bbf868a984572e568",
+    "minimumManagerVersion": "0.2.4",
+    "releaseNotes": "AD TEST full-code candidate; not production."
+  },
+  "signature": "P6rV351H2q57WioX7WzdMGlOUBNcks+XH0zNKfscH3EWuPRKvdaQH4expjbCxHLp0syyTDQRpe8dpkzCJ9AFfA=="
+}
