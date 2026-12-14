@@ -1,0 +1,24 @@
+{
+  "payload": {
+    "schema": 1,
+    "channel": "ad-test-probe",
+    "minimumManagerVersion": "0.2.2",
+    "probes": [
+      {
+        "kind": "success",
+        "baseVersion": "4.3.2",
+        "version": "4.3.3",
+        "baseSha256": "3a70db96f7f605964af3c0d8ea11a6b17d3866fbc091ea709a06054aebac23c6",
+        "sha256": "b120c89b680cff7ec6fff27dd52fced084d872066e816439b2f69c371dc94b5e"
+      },
+      {
+        "kind": "fault",
+        "baseVersion": "4.3.3",
+        "version": "4.3.4",
+        "baseSha256": "b120c89b680cff7ec6fff27dd52fced084d872066e816439b2f69c371dc94b5e",
+        "sha256": "a010f0cfde4c97488e2dce23917343727ba5037921091f74077c31e8c6e39ae0"
+      }
+    ]
+  },
+  "signature": "U/LFY83bpNnhlE5DE5B8ls4Pv7qr9p8uVXLKeBqxLO6ZQQL7wSF/gKwRXQgGtHp+0SrKrgyz74J1fGOvNrFOOQ=="
+}
