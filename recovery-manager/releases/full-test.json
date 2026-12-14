@@ -2,11 +2,11 @@
   "payload": {
     "schema": 1,
     "channel": "full-test",
-    "version": "4.3.7",
-    "scriptUrl": "https://raw.githubusercontent.com/apslal/AD-Endgame-Automation/ad-full-code-test/recovery-manager/releases/ad-endgame-v4.3.7.js",
-    "sha256": "345521d9411fb9868fa34221917078598041491e49bf8886b884a81c47ba97f1",
+    "version": "4.3.8",
+    "scriptUrl": "https://raw.githubusercontent.com/apslal/AD-Endgame-Automation/ad-full-code-test/recovery-manager/releases/ad-endgame-v4.3.8.js",
+    "sha256": "ea899452a32701b2db59105658f4d596e74aaf43700b0c1148b509c93314c516",
     "minimumManagerVersion": "0.2.4",
     "releaseNotes": "AD TEST full-code candidate; not production."
   },
-  "signature": "wnPV0twDT3w9tUC9aWs949o5hdb8NhkuAyrJuDA+FpnNjKHInxPUQKWqizTno+KRlZRo2VYbB+V1P512UaDjrg=="
+  "signature": "/aCjlBtdlL4u11XZ2TKccgoU6zZ0LhYtXK6ml7S3e/6RSvpQpNP4pWbEUzxLvtE4OJWugCzM8suE2XcC+o1nZg=="
 }
