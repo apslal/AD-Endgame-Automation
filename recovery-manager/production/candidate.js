@@ -163,7 +163,7 @@ const PANEL_PREF='AD-Integrated-v41-panel';let panelPref={collapsed:false,detail
 function storePanel(){try{localStorage.setItem(PANEL_PREF,JSON.stringify(panelPref));}catch(e){}}
 function fmtSecs(ms){if(!Number.isFinite(ms))return '계산 중';const sec=Math.max(0,Math.ceil(ms/1000));return Math.floor(sec/60)+'분 '+sec%60+'초';}
 function ui(){let el=document.getElementById('ad-integrated-control');if(!el){el=document.createElement('div');el.id='ad-integrated-control';el.style.cssText='position:fixed;right:16px;bottom:16px;z-index:2147483647;background:#202630;color:#e6edf3;padding:10px;border:1px solid #58a6ff;border-radius:8px;font:600 12px/1.5 sans-serif;width:310px;max-width:90vw;box-sizing:border-box;overflow-wrap:anywhere;';
- const head=document.createElement('div');head.id='ad41-head';head.style.cssText='display:flex;justify-content:space-between;cursor:move;touch-action:none;user-select:none;';const title=document.createElement('span');title.textContent='AD Endgame v4.3.8';head.appendChild(title);const collapse=document.createElement('button');collapse.id='ad41-collapse';collapse.type='button';collapse.addEventListener('click',()=>{panelPref.collapsed=!panelPref.collapsed;storePanel();ui();});head.appendChild(collapse);el.appendChild(head);
+ const head=document.createElement('div');head.id='ad41-head';head.style.cssText='display:flex;justify-content:space-between;cursor:move;touch-action:none;user-select:none;';const title=document.createElement('span');title.textContent='AD Endgame v4.3.9';head.appendChild(title);const collapse=document.createElement('button');collapse.id='ad41-collapse';collapse.type='button';collapse.addEventListener('click',()=>{panelPref.collapsed=!panelPref.collapsed;storePanel();ui();});head.appendChild(collapse);el.appendChild(head);
  const txt=document.createElement('div');txt.id='ad-integrated-status';txt.style.whiteSpace='pre-line';el.appendChild(txt);
  const body=document.createElement('div');body.id='ad41-body';el.appendChild(body);const more=document.createElement('button');more.id='ad41-more';more.type='button';more.addEventListener('click',()=>{panelPref.detail=!panelPref.detail;storePanel();ui();});body.appendChild(more);const detail=document.createElement('div');detail.id='ad41-detail';detail.style.cssText='white-space:pre-wrap;font-weight:400;max-height:210px;overflow:auto;margin:4px 0;';body.appendChild(detail);
  const controls=document.createElement('div');controls.style.cssText='display:flex;gap:5px;flex-wrap:wrap;margin-top:6px;';body.appendChild(controls);
@@ -3724,7 +3724,7 @@ function run(){if(busy||!integrated.step1||!integrated.step2)return;busy=true;tr
 
 // Independent recovery health signal. This reports runtime readiness, not game-strategy correctness.
 const AD_RECOVERY_HEALTH_KEY='__AD_RECOVERY_HEALTH_V1__';
-const AD_RECOVERY_SCRIPT_VERSION='4.3.8';
+const AD_RECOVERY_SCRIPT_VERSION='4.3.9';
 const AD_RECOVERY_TRIAL_HOLD=(()=>{try{return sessionStorage.getItem('AD_RECOVERY_TRIAL_HOLD')==='1';}catch(e){return false;}})();
 const adRecoveryStartedAt=Date.now();
 let adRecoveryReadySamples=0;
