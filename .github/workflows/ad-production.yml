@@ -1,0 +1,45 @@
+name: AD full-code production release
+on:
+  push:
+    branches: [ad-production]
+    paths:
+      - recovery-manager/production/candidate.js
+      - recovery-manager/production/public.spki.b64
+permissions:
+  contents: read
+concurrency:
+  group: ad-production-release
+  cancel-in-progress: false
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Regression checks without signing key
+        env:
+          AD_CANDIDATE_FILE: recovery-manager/production/candidate.js
+        run: |
+          node --check "$AD_CANDIDATE_FILE"
+          node --test recovery-manager/production/generator-armageddon.test.cjs
+  publish:
+    needs: test
+    if: github.repository == 'apslal/AD-Endgame-Automation' && github.ref == 'refs/heads/ad-production'
+    environment: ad-production-signing
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Sign and publish production channel only
+        env:
+          AD_PRODUCTION_SIGNING_KEY: ${{ secrets.AD_PRODUCTION_SIGNING_KEY }}
+        run: |
+          node recovery-manager/production/sign-production.cjs
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add recovery-manager/releases/production.json recovery-manager/releases/ad-endgame-v*.js
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m 'Publish signed AD PRODUCTION full-code release'
+          git push origin HEAD:refs/heads/ad-production
