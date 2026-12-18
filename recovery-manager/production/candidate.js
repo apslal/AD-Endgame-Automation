@@ -197,8 +197,8 @@ function postBEUPower(w,p,now){
  !D(u.cost).eq(D('ee21'))||!D(u.cost).gt(gate)||!am().gte(gate)||!D(p.antimatter).gte(gate))return 'fallback';
  if(u.canBeBought===true&&am().gte(u.cost)){
    if(!saveGrowth('post',post))throw Error('힘의 축적 구매 전 기록 저장 실패');
-   const before=am(),ok=u.purchase();
-   if(ok!==true||u.boughtAmount!==1||p.breakEternityRebuyables?.[6]!==1||!am().eq(before)||!D(p.antimatter).gte(gate))throw Error('힘의 축적 구매 검증 실패 · 자동 재시도 차단');
+   const prior=p.breakEternityRebuyables[5],before=am(),ok=u.purchase();
+   if(ok!==true||u.boughtAmount!==1||p.breakEternityRebuyables?.[6]!==1||p.breakEternityRebuyables?.[5]!==prior||w.BreakEternityUpgrade?.galaxyScaleDelay?.boughtAmount!==prior||!am().eq(before)||!D(p.antimatter).gte(gate))throw Error('힘의 축적 구매 검증 실패 · 자동 재시도 차단');
    record('post_beu_power_acquired',{level:1,AM:String(am()),elapsedMs:now-post.at});
    return 'acquired';
  }
@@ -275,10 +275,10 @@ function validResetResult(j,p){const after=Number(p?.endgames),history=resetRewa
 function autoEndgame(){const p=game.player;if(!integrated.resetReady||integrated.error||integrated.paused)return false;
  if(!p||key(p)!==cycle||p!==ref||!safeNormal(p)||game.Pelle?.isDoomed!==true||game.isEndgameAvailable?.()!==true)return false;
  if(!post?.done)return false;
- const expectedBEU16=post.reason==='beu16_acquired'?p.breakEternityRebuyables?.[5]:null;
+ const expectedBEU16=['beu16_acquired','beu_power_acquired'].includes(post.reason)?p.breakEternityRebuyables?.[5]:null;
  const expectedBEUPower=post.reason==='beu_power_acquired'?p.breakEternityRebuyables?.[6]:null;
  if(post.reason==='beu_power_acquired'&&(!Number.isSafeInteger(expectedBEUPower)||expectedBEUPower<1||game.BreakEternityUpgrade?.infinityPowerConversion?.boughtAmount!==expectedBEUPower))throw Error('힘의 축적 구매 완료 기록과 현재 세이브 불일치 · 자동 초기화 차단');
- if(post.reason==='beu16_acquired'&&(!Number.isSafeInteger(expectedBEU16)||expectedBEU16<1||game.BreakEternityUpgrade?.galaxyScaleDelay?.boughtAmount!==expectedBEU16))throw Error('BEU16 구매 완료 기록과 현재 세이브 불일치 · 자동 초기화 차단');
+ if(['beu16_acquired','beu_power_acquired'].includes(post.reason)&&(!Number.isSafeInteger(expectedBEU16)||expectedBEU16<1||game.BreakEternityUpgrade?.galaxyScaleDelay?.boughtAmount!==expectedBEU16))throw Error('BEU16 구매 완료 기록과 현재 세이브 불일치 · 자동 초기화 차단');
  if(game.AutomatorBackend?.isOn===true||p.challenge?.normal?.current||p.challenge?.infinity?.current||p.challenge?.eternity?.current||['Teresa','Effarig','Enslaved','V','Ra','Laitela'].some(k=>game[k]?.isRunning!==false))throw Error('엔드게임 자동 초기화 전 특수 현실/도전/오토메이터 확인 필요');
  if(p.endgame?.respec===true||p.celestials?.teresa?.disCharge===true||p.endgame?.overcharge?.discharge?.infinite===true)throw Error('예약된 마스터리/충전 해제 확인 필요 · 자동 초기화 중지');
  if(game.Autobuyer?.endgame?.isActive===true)throw Error('게임 자체 엔드게임 자동구매기 충돌');
