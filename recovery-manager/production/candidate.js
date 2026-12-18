@@ -412,6 +412,126 @@ function postBEUChain(w,p,now){
  }
  return result;
 }
+// Optional no-reset purchases during generator growth. Never call a prestige or respec API here.
+function supplementalSafe(w,p){
+ return w.player===p&&p===ref&&key(p)===cycle&&safeNormal(p)&&w.Pelle?.isDoomed===true&&w.Pelle.hasGalaxyGenerator===true&&w.GalaxyGenerator?.sacrificeActive===false&&p.dilation?.active===true&&w.AutomatorBackend?.isOn===false&&w.Autobuyer?.endgame?.isActive!==true&&!p.challenge?.normal?.current&&!p.challenge?.infinity?.current&&!p.challenge?.eternity?.current&&!p.endgame?.respec&&!p.celestials?.teresa?.disCharge&&!p.endgame?.overcharge?.discharge?.infinite&&['Teresa','Effarig','Enslaved','V','Ra','Laitela'].every(k=>w[k]?.isRunning===false);
+}
+function supplementalTesseracts(w,p){
+ if(!supplementalSafe(w,p)||w.Enslaved?.isCompleted!==true)return 0;
+ const t=w.Tesseracts,ip=w.Currency?.infinityPoints;
+ if(t?.canBuyTesseract!==true||typeof t.buyTesseract!=='function'||ip?.value==null||t.nextCost==null)return 0;
+ const before=t.bought,balance=D(ip.value);
+ if(!Number.isSafeInteger(before)||before<0||!D(t.nextCost).gt(0)||!balance.gte(t.nextCost))return 0;
+ // Native single purchase is a threshold unlock, not an IP payment. Bound work per tick.
+ for(let i=0;i<12&&t.canBuyTesseract===true;i++){
+   const old=t.bought,cost=t.nextCost;
+   if(!Number.isSafeInteger(old)||old<0||cost==null||!D(cost).gt(0)||!D(ip.value).gte(cost))break;
+   t.buyTesseract();
+   if(t.bought===old)break;
+   if(t.bought!==old+1||!D(ip.value).eq(balance)||!supplementalSafe(w,p))throw Error('테서랙트 구매 검증 실패');
+ }
+ return t.bought-before;
+}
+function supplementalRSAllowed(w,p){
+ if(w.EndgameMilestone?.fasterGalaxies?.isReached!==true||typeof w.EndgameUpgrade!=='function'||typeof w.EndgameMastery!=='function')return false;
+ const a=w.EndgameUpgrade(6),b=w.EndgameUpgrade(14);
+ if(!a||!b||[a,b].some(u=>u.hasPlayerLock!==false||u.isLockingMechanics!==false))return false;
+ // Preserve both special unlock routes once the Endgame Upgrade system is available.
+ const opened=w.EndgameMastery.endgameUpgrades?.isBought;
+ if(opened!==false&&opened!==true)return false;
+ if(opened&&[a,b].some(u=>u.isBought!==true&&u.isAvailableForPurchase!==true))return false;
+ const rs=w.Currency?.realityShards?.value,gg=w.GalaxyGenerator?.galaxies;
+ if(rs==null||gg==null)return false;
+ // Do not spoil an imminent requirement even if its tab is not yet unlocked.
+ if(a.isBought!==true&&a.isAvailableForPurchase!==true&&D(rs).gte('1e279'))return false;
+ if(b.isBought!==true&&b.isAvailableForPurchase!==true&&D(gg).gte('1e39'))return false;
+ return true;
+}
+function supplementalPostGrowth(w,p){
+ if(!supplementalSafe(w,p)||w.GalaxyGenerator?.isCapped!==false||p.celestials?.pelle?.galaxyGenerator?.phase!==5)return {};
+ const gate=w.DC?.E9E15,C=w.Currency;
+ if(gate==null||!am().gte(gate)||!D(p.antimatter).gte(gate)||!C)return {};
+ const counts={},identity=()=>{if(!supplementalSafe(w,p)||!am().gte(gate)||!D(p.antimatter).gte(gate))throw Error('추가 구매 후 엔드게임 보상 조건 손실');};
+ const add=(k,n=1)=>{counts[k]=(counts[k]||0)+n;identity();};
+ const reserve=(currency,cost,factor=100)=>currency?.value!=null&&cost!=null&&D(cost).gt(0)&&D(currency.value).gte(D(cost).times(factor));
+ const t=supplementalTesseracts(w,p);if(t)add('tesseract',t);
+ // Spend at most one percent of the starting shard balance per check (EM112 couples RS to DT).
+ const rs=C.realityShards,rsStart=rs?.value==null?null:D(rs.value),rsFloor=rsStart?.times(0.99);
+ if(rsFloor!=null&&supplementalRSAllowed(w,p)){
+   const u=w.GalaxyGeneratorUpgrades?.RSMult;
+   if(u&&u.currency===rs&&u.isAvailableForPurchase!==false&&u.isCapped!==true&&typeof u.purchase==='function'){
+     for(let i=0;i<8&&u.canBeBought===true&&supplementalRSAllowed(w,p);i++){
+       if(!reserve(rs,u.cost)||!D(rs.value).sub(u.cost).gte(rsFloor))break;
+       const before=u.boughtAmount;
+       if(!Number.isSafeInteger(before)||before<0)break;
+       const ok=u.purchase(false);
+       if(ok===false&&u.boughtAmount===before)break;
+       if(ok!==true||u.boughtAmount!==before+1||!D(rs.value).gte(rsFloor))throw Error('현실 파편 은하 생성기 구매 검증 실패');
+       add('RSMult');
+     }
+   }
+ }
+ // Capped Pelle rebuyables are normal; do not spend from CP/DP or purchase permanent unlocks here.
+ for(const k of ['antimatterDimensionMult','timeSpeedMult','glyphLevels','infConversion','galaxyPower']){
+   const u=w.PelleUpgrade?.[k];
+   if(!u||u.currency!==rs||rsFloor==null||u.isAvailableForPurchase===false||u.isCapped===true||u.canBeBought!==true||typeof u.purchase!=='function'||!reserve(rs,u.cost)||!D(rs.value).sub(u.cost).gte(rsFloor))continue;
+   const old=u.boughtAmount;if(!Number.isSafeInteger(old)||old<0)continue;
+   const ok=u.purchase();
+   if(ok===false&&u.boughtAmount===old)continue;
+   if(ok!==true||u.boughtAmount!==old+1||!D(rs.value).gte(rsFloor))throw Error('Pelle 반복 구매 검증 실패: '+k);
+   add('pelle_'+k);
+ }
+ // Do not call buyMax Infinity Dimensions: its native implementation may consume all IP.
+ // Respect native special-mechanic locks before requesting single purchases.
+ const ip=C.infinityPoints,ipFloor=ip?.value==null?null:D(ip.value).times(0.9);
+ if(ipFloor!=null&&typeof w.ImaginaryUpgrade==='function'&&typeof w.DualityUpgrade==='function'&&w.ImaginaryUpgrade(15)?.isLockingMechanics===false&&w.DualityUpgrade(15)?.isLockingMechanics===false){
+   for(const u of w.InfinityDimensions?.all??[]){
+     if(u?.isUnlocked!==true||u.isAvailableForPurchase!==true||typeof u.buySingle!=='function'||u.baseAmount==null||!reserve(ip,u.cost,20)||!D(ip.value).sub(u.cost).gte(ipFloor))continue;
+     const old=D(u.baseAmount),ok=u.buySingle();
+     if(ok===false&&D(u.baseAmount).eq(old))continue;
+     if(ok!==true||!D(u.baseAmount).eq(old.plus(10))||!D(ip.value).gte(ipFloor))throw Error('무한 차원 추가 구매 검증 실패');
+     add('infinityDimension');
+   }
+ }
+ if(ipFloor!=null&&w.Replicanti?.areUnlocked===true){
+   for(const k of ['chance','interval','galaxies']){
+     const u=w.ReplicantiUpgrade?.[k];
+     if(u?.canBeBought!==true||typeof u.purchase!=='function'||u.rawValue==null||!reserve(ip,u.cost,20)||!D(ip.value).sub(u.cost).gte(ipFloor))continue;
+     const old=D(u.rawValue),cost=D(u.cost);u.purchase();
+     if(D(u.rawValue).eq(old)&&D(u.cost).eq(cost))continue;
+     if(!D(ip.value).gte(ipFloor)||!D(u.cost).gte(cost))throw Error('복제자 추가 구매 검증 실패: '+k);
+     add('replicanti_'+k);
+   }
+ }
+ const ep=C.eternityPoints,epFloor=ep?.value==null?null:D(ep.value).times(0.9);
+ if(epFloor!=null&&typeof w.TimeDimension==='function'&&typeof w.buyMaxTimeDimension==='function'&&typeof w.ImaginaryUpgrade==='function'&&typeof w.DualityUpgrade==='function'&&typeof w.RealityUpgrade==='function'&&w.ImaginaryUpgrade(15)?.isLockingMechanics===false&&w.DualityUpgrade(15)?.isLockingMechanics===false&&w.RealityUpgrade(13)?.isLockingMechanics===false){
+   for(let i=8;i>=1;i--){
+     const u=w.TimeDimension(i);
+     if(u?.isUnlocked!==true||u.bought==null||!reserve(ep,u.cost)||!D(ep.value).times(0.99).gte(epFloor))continue;
+     const old=D(u.bought),ok=w.buyMaxTimeDimension(i,0.01,true);
+     if(ok===false&&D(u.bought).eq(old))continue;
+     if(ok!==true||!D(u.bought).gt(old)||!D(ep.value).gte(epFloor))throw Error('시간 차원 추가 구매 검증 실패');
+     add('timeDimension');
+   }
+ }
+ // Only below native primary scaling (bulk can override the requested limit above it).
+ // Never purchase ID 2: its native implementation resets DT and tachyon galaxies.
+ const dt=C.dilatedTime,dtFloor=dt?.value==null?null:D(dt.value).times(0.9);
+ if(dtFloor!=null&&typeof w.buyDilationUpgrade==='function'){
+   for(const [k,id] of [['dtGain',1],['dtGainPelle',11],['galaxyMultiplier',12],['tickspeedPower',13]]){
+     const u=w.DilationUpgrade?.[k];
+     if(u?.id!==id||u.canBeBought!==true||!Number.isSafeInteger(u.boughtAmount)||!reserve(dt,u.cost,20)||!D(u.cost).lt('1e5000')||!D(dt.value).sub(u.cost).gte(dtFloor))continue;
+     const old=u.boughtAmount,tg=p.dilation?.totalTachyonGalaxies,tp=p.dilation?.tachyonParticles;
+     if(tg==null||tp==null)continue;
+     const oldTG=D(tg),oldTP=D(tp),ok=w.buyDilationUpgrade(id,1);
+     if(ok===false&&u.boughtAmount===old)continue;
+     if(ok!==true||u.boughtAmount!==old+1||!D(dt.value).gte(dtFloor)||!D(p.dilation.totalTachyonGalaxies).gte(oldTG)||!D(p.dilation.tachyonParticles).gte(oldTP))throw Error('팽창 추가 구매 검증 실패: '+k);
+     add('dilation_'+k);
+   }
+ }
+ if(Object.keys(counts).length)record('post_growth_supplemental',{counts,AM:String(am()),RS:rs?.value==null?null:String(rs.value),tesseracts:w.Tesseracts?.bought??null});
+ return counts;
+}
 function postBEUSecond(w,p,now,target){
  const u=w.BreakEternityUpgrade?.[target.key], gate=w.DC?.E9E15;
  if(!u||u.boughtAmount!==(target.before)||p.breakEternityRebuyables?.[target.id]!== (target.before)||!Number.isSafeInteger(p.breakEternityRebuyables?.[5])||p.breakEternityRebuyables[5]<1||w.BreakEternityUpgrade?.galaxyScaleDelay?.boughtAmount!==p.breakEternityRebuyables[5])return 'fallback';
@@ -458,11 +578,14 @@ function postBEUSecond(w,p,now,target){
      counts[k]=(counts[k]||0)+1;
    }
  }
+ const extra=u.canBeBought===true?{}:supplementalPostGrowth(w,p);
  const after=logLinear(am());
  if(after==null)throw Error('2회차 연속 목표 성장 수치 확인 실패');
  if(Object.keys(counts).length){
    record('post_beu_'+(target.event)+'_generator',{counts,AM:String(am())});
    // A purchase changes the growth regime; do not extrapolate across it.
+   t.at=now;t.base=after;t.last=after;t.flat=0;
+ }else if(extra.tesseract||extra.RSMult){
    t.at=now;t.base=after;t.last=after;t.flat=0;
  }else if(now-t.at>=30000){
    const eta=estimateGrowth(t.base,after,goal,now-t.at);
@@ -659,7 +782,7 @@ const PANEL_PREF='AD-Integrated-v41-panel';let panelPref={collapsed:false,detail
 function storePanel(){try{localStorage.setItem(PANEL_PREF,JSON.stringify(panelPref));}catch(e){}}
 function fmtSecs(ms){if(!Number.isFinite(ms))return '계산 중';const sec=Math.max(0,Math.ceil(ms/1000));return Math.floor(sec/60)+'분 '+sec%60+'초';}
 function ui(){let el=document.getElementById('ad-integrated-control');if(!el){el=document.createElement('div');el.id='ad-integrated-control';el.style.cssText='position:fixed;right:16px;bottom:16px;z-index:2147483647;background:#202630;color:#e6edf3;padding:10px;border:1px solid #58a6ff;border-radius:8px;font:600 12px/1.5 sans-serif;width:310px;max-width:90vw;box-sizing:border-box;overflow-wrap:anywhere;';
- const head=document.createElement('div');head.id='ad41-head';head.style.cssText='display:flex;justify-content:space-between;cursor:move;touch-action:none;user-select:none;';const title=document.createElement('span');title.textContent='AD Endgame v4.3.16';head.appendChild(title);const collapse=document.createElement('button');collapse.id='ad41-collapse';collapse.type='button';collapse.addEventListener('click',()=>{panelPref.collapsed=!panelPref.collapsed;storePanel();ui();});head.appendChild(collapse);el.appendChild(head);
+ const head=document.createElement('div');head.id='ad41-head';head.style.cssText='display:flex;justify-content:space-between;cursor:move;touch-action:none;user-select:none;';const title=document.createElement('span');title.textContent='AD Endgame v4.3.17';head.appendChild(title);const collapse=document.createElement('button');collapse.id='ad41-collapse';collapse.type='button';collapse.addEventListener('click',()=>{panelPref.collapsed=!panelPref.collapsed;storePanel();ui();});head.appendChild(collapse);el.appendChild(head);
  const txt=document.createElement('div');txt.id='ad-integrated-status';txt.style.whiteSpace='pre-line';el.appendChild(txt);
  const body=document.createElement('div');body.id='ad41-body';el.appendChild(body);const more=document.createElement('button');more.id='ad41-more';more.type='button';more.addEventListener('click',()=>{panelPref.detail=!panelPref.detail;storePanel();ui();});body.appendChild(more);const detail=document.createElement('div');detail.id='ad41-detail';detail.style.cssText='white-space:pre-wrap;font-weight:400;max-height:210px;overflow:auto;margin:4px 0;';body.appendChild(detail);
  const controls=document.createElement('div');controls.style.cssText='display:flex;gap:5px;flex-wrap:wrap;margin-top:6px;';body.appendChild(controls);
@@ -4049,6 +4172,7 @@ function run(){if(busy||!integrated.step1||!integrated.step2)return;busy=true;tr
         if(Date.now()-lastBuy>=BUY_GAP) {
             lastBuy=Date.now();
             // Bootstrap generation even if the next reset or shop purchase would reduce ordinary galaxies.
+            stage('테서랙트 추가 구매',()=>{const n=supplementalTesseracts(w,w.player);if(n)record('generator_tesseracts',{count:n,total:w.Tesseracts.bought});});
             stage('은하 생성기 구매',()=>generatorPurchases(U));
             stage('펠레 상점',shop); stage('무한 돌파',unlockBreak);
             stage('무한 업그레이드',upgrades); stage('복제자·무한 차원',replicantiGrowth);
@@ -4220,7 +4344,7 @@ function run(){if(busy||!integrated.step1||!integrated.step2)return;busy=true;tr
 
 // Independent recovery health signal. This reports runtime readiness, not game-strategy correctness.
 const AD_RECOVERY_HEALTH_KEY='__AD_RECOVERY_HEALTH_V1__';
-const AD_RECOVERY_SCRIPT_VERSION='4.3.16';
+const AD_RECOVERY_SCRIPT_VERSION='4.3.17';
 const AD_RECOVERY_TRIAL_HOLD=(()=>{try{return sessionStorage.getItem('AD_RECOVERY_TRIAL_HOLD')==='1';}catch(e){return false;}})();
 const adRecoveryStartedAt=Date.now();
 let adRecoveryReadySamples=0;
