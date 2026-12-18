@@ -168,10 +168,10 @@ function postBEU16(w,p,now){
    if(t.flat>=3||eta!==null&&eta>1800000-(now-post.at)){t.stopped=true;saveGrowth('post',post);return 'fallback';}
  }
  if(!saveGrowth('post',post))throw Error('BEU16 성장 기록 저장 실패');
- const counts={};
+ const counts={},currencyKeys={antimatterMult:'antimatter',IPMult:'infinityPoints',EPMult:'eternityPoints',additive:'galaxyGeneratorGalaxies',multiplicative:'galaxyGeneratorGalaxies'};
  for(const k of POST_BEU15_KEYS){
-   const x=w.GalaxyGeneratorUpgrades[k];
-   if(!x||typeof x.purchase!=='function'||x.isAvailableForPurchase===false||x.isCapped===true)continue;
+   const x=w.GalaxyGeneratorUpgrades[k],expectedCurrency=w.Currency?.[currencyKeys[k]];
+   if(!x||!expectedCurrency||x.currency!==expectedCurrency||typeof x.purchase!=='function'||x.isAvailableForPurchase===false||x.isCapped===true)continue;
    for(let j=0;j<12&&x.canBeBought===true&&u.canBeBought!==true;j++){
      const before=x.boughtAmount,cost=x.cost,funds=x.currency?.value;
      if(!Number.isSafeInteger(before)||before<0||cost==null||funds==null||!D(cost).gt(0)||!D(funds).gte(cost))break;
