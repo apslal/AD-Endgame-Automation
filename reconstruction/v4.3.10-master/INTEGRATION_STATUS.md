@@ -29,11 +29,12 @@ Status: INTEGRATED ON RECONSTRUCTION BRANCH ONLY. NOT DEPLOYED.
 ## Not verified
 - No real browser/game runtime test was run.
 - The six isolated acknowledgement tests were rerun after the no-auto-retry change and passed.
-- The available project `AD_Drive_Bridge_v2.py` receiver's actual `accept()` function was imported and exercised in a temporary isolated directory; all six save/performance acknowledgement and file-write tests passed.
+- The available project `AD_Drive_Bridge_v2.py` receiver's actual `accept()` function was imported and exercised in a temporary isolated directory; all eight save/performance acknowledgement, validation, event and file-write tests passed against the user-supplied 17844 receiver source.
+- The user-supplied production receiver source binds to 127.0.0.1:17844 and identifies as receiver v2/protocol 4.3; its payload contract matches the candidate's schema, event, save and performance formats.
+- The health response has no `mode` field. Whether Watchdog requires one remains unverified until `watchdog.py`/`health_server.py` are inspected.
 - No live PC bridge round-trip or real Drive write was performed.
-- The available v2 receiver listens on port 17843; the prior PC screenshots show a different production-active receiver on port 17844. Its source was not found, so compatibility with the currently installed production receiver remains unverified.
 - Cross-tab / cross-process duplicate execution has not been tested.
-- The bridge receiver implementation was not independently fetched in this task; its runtime ACK semantics still need an integration test.
+- The actual receiver `accept()` implementation's isolated acknowledgement semantics were tested; HTTP authentication, extension transport, and live runtime ACK semantics still need an integration test.
 - No production deployment or user save modification was performed.
 
 ## Source provenance
