@@ -589,11 +589,14 @@ function postBEUSecond(w,p,now,target){
  }else if(extra.tesseract||extra.RSMult){
    t.at=now;t.base=after;t.last=after;t.flat=0;
  }else if(now-t.at>=30000){
-   const eta=estimateGrowth(t.base,after,goal,now-t.at);
+   // AM is layered: report a local log-log slope, never use extrapolation alone to terminate.
+   const a=Math.log10(t.base),b=Math.log10(after),g=Math.log10(goal);
+   const eta=b>a?Math.max(0,(g-b)*(now-t.at)/(b-a)):null;
+   const oldEta=estimateGrowth(t.base,after,goal,now-t.at);
    t.flat=after<=t.last?t.flat+1:0;
-   record('post_beu_'+(target.event)+'_growth',{AM:String(am()),etaMs:eta,flat:t.flat});
+   record('post_beu_'+(target.event)+'_growth',{AM:String(am()),etaMs:eta,legacyEtaMs:oldEta,flat:t.flat,etaAdvisory:true,remainingMs:Math.max(0,1800000-(now-post.at))});
    t.at=now;t.base=after;t.last=after;
-   if(t.flat>=3||eta!==null&&eta>1800000-(now-post.at)){t.stopped=true;if(!saveGrowth('post',post))throw Error('2회차 연속 목표 중단 기록 저장 실패');return 'fallback';}
+   if(t.flat>=3){t.stopped=true;if(!saveGrowth('post',post))throw Error('2회차 연속 목표 중단 기록 저장 실패');return 'fallback';}
  }
  if(!saveGrowth('post',post))throw Error('2회차 연속 목표 성장 결과 저장 실패');
  return 'pursuing';
