@@ -8,21 +8,32 @@ const cfg=read('src/core/secret-formula/endgame/break-eternity-upgrades.js').rep
 const currency=cut(read('src/core/currency.js'),'/**','window.DecimalCurrency = DecimalCurrency;').replace('export class Currency','class Currency');
 const rebuy=read('src/core/game-mechanics/rebuyable.js').replace(/^import .*;\r?\n/m,'').replace('export class RebuyableMechanicState','class RebuyableMechanicState');
 const beu=cut(read('src/core/break-eternity-upgrades.js'),'class RebuyableBreakEternityUpgradeState','export const BreakEternityUpgrade');
+const generatorClass=cut(read('src/core/celestials/pelle/galaxy-generator.js'),'export class GalaxyGeneratorUpgrade','export const GalaxyGeneratorUpgrades').replace('export class','class');
+const generatorData=read('src/core/secret-formula/celestials/galaxy-generator.js').replace('export const pelleGalaxyGeneratorUpgrades','const pelleGalaxyGeneratorUpgrades');
 const actual= cut(candidate,'function postBEU16(','function postGrowth(');
-const fixture=new Function('Decimal','amount','level','closed',[
+const fixture=new Function('Decimal','amount','level','closed','options',[
 'const player={DEV:false,antimatter:new Decimal(amount),breakEternityRebuyables:[1,1,1,1,1,level],break2:true,dilation:{active:true},challenge:{},celestials:{pelle:{galaxyGenerator:{phase:5}}}};',
-'const DC={E9E15:new Decimal("1e9000000000000000")},Pelle={isDoomed:true,hasGalaxyGenerator:true},GameEnd={creditsEverClosed:closed}; let updates=0;const GameUI={update(){updates++}};',
+'const opt=options??{};const DC={E9E15:new Decimal("1e9000000000000000"),E10000:new Decimal("1e10000")},Pelle={isDoomed:true,hasGalaxyGenerator:true},GameEnd={creditsEverClosed:closed}; let updates=0;const GameUI={update(){updates++}};',
 'class GameMechanicState {constructor(config){this.config=config}get id(){return this.config.id}}',
 currency,
 'Currency.antimatter=new class extends DecimalCurrency {get value(){return player.antimatter}set value(v){player.antimatter=v}};',
-cfg,rebuy,beu,
-'const u=new RebuyableBreakEternityUpgradeState(breakEternityUpgrades.galaxyScaleDelay);const p=player,ref=p,cycle="isolated",key=()=>cycle,safeNormal=()=>!closed,D=x=>new Decimal(x),am=()=>new Decimal(p.antimatter),saveGrowth=()=>true,record=()=>{},logLinear=x=>D(x).log10().toNumber(),estimateGrowth=()=>null,POST_BEU15_KEYS=[];let post={at:0};',
-'const w={BreakEternityUpgrade:{galaxyScaleDelay:u},DC,Pelle,AutomatorBackend:{isOn:false},GalaxyGenerator:{isCapped:false,sacrificeActive:false},GalaxyGeneratorUpgrades:{},...Object.fromEntries(["Teresa","Effarig","Enslaved","V","Ra","Laitela"].map(k=>[k,{isRunning:false}]))};',
+cfg,rebuy,beu,generatorClass,
+'const generatorCfg=(()=>{'+generatorData+';return pelleGalaxyGeneratorUpgrades;})();',
+'player.celestials.pelle.rebuyables=Object.fromEntries(Object.values(generatorCfg).map(c=>[c.id,0]));player.celestials.pelle.rebuyables.galaxyGeneratorAntimatterMult=opt.antiLevel??12;',
+'for(const k of ["infinityPoints","eternityPoints","galaxyGeneratorGalaxies"]){Currency[k]=new class extends DecimalCurrency{get value(){return this.v??new Decimal(opt[k]??0)}set value(v){this.v=v}}}',
+'if(opt.mismatch)generatorCfg.IPMult.currency=()=>Currency.antimatter;const GalaxyGeneratorUpgrades=Object.fromEntries(Object.entries(generatorCfg).map(([k,c])=>[k,new GalaxyGeneratorUpgrade(c)]));GalaxyGeneratorUpgrades.all=Object.values(GalaxyGeneratorUpgrades);',
+'const u=new RebuyableBreakEternityUpgradeState(breakEternityUpgrades.galaxyScaleDelay);const p=player,ref=p,cycle="isolated",key=()=>cycle,safeNormal=()=>!closed,D=x=>new Decimal(x),am=()=>new Decimal(p.antimatter),saveGrowth=()=>true,record=()=>{},logLinear=x=>D(x).log10().toNumber(),estimateGrowth=()=>null,POST_BEU15_KEYS=opt.generator?["antimatterMult","IPMult","EPMult","additive","multiplicative"]:[];let post={at:0};',
+'const w={BreakEternityUpgrade:{galaxyScaleDelay:u},DC,Pelle,AutomatorBackend:{isOn:false},GalaxyGenerator:{isCapped:false,sacrificeActive:false},Currency,GalaxyGeneratorUpgrades,...Object.fromEntries(["Teresa","Effarig","Enslaved","V","Ra","Laitela"].map(k=>[k,{isRunning:false}]))};',
 actual,
-'return {u,p,DC,run:t=>postBEU16(w,p,t),updates:()=>updates};'
+'return {u,p,DC,gen:GalaxyGeneratorUpgrades,run:t=>postBEU16(w,p,t),updates:()=>updates};'
 ].join('\n'));
 test('pinned source native BEU16 cost and permanent effect',()=>{let x=fixture(Decimal,'ee20',0,false);assert.ok(x.u.cost.eq('ee20'));assert.equal(x.u.config.effect(),0);assert.equal(x.u.isAvailable,false);assert.equal(x.u.canBeBought,true);assert.equal(x.u.purchase(),true);assert.equal(x.p.breakEternityRebuyables[5],1);assert.equal(x.u.config.effect(),10000);assert.ok(x.p.antimatter.eq('ee20'));assert.equal(x.updates(),1)});
 test('actual candidate and native purchase preserve AM and reward gate',()=>{let x=fixture(Decimal,'ee20',0,false);assert.equal(x.run(1),'acquired');assert.ok(x.p.antimatter.eq('ee20'));assert.ok(x.p.antimatter.gte(x.DC.E9E15));assert.equal(x.run(2),'fallback');assert.equal(x.updates(),1)});
 test('actual Decimal below cost prevents native purchase',()=>{let x=fixture(Decimal,'ee19.99',0,false);assert.equal(x.u.canBeBought,false);assert.equal(x.u.purchase(),false);assert.equal(x.run(1),'pursuing');assert.equal(x.updates(),0)});
 test('actual Decimal deadline refuses otherwise affordable purchase',()=>{let x=fixture(Decimal,'ee20',0,false);assert.equal(x.run(1800000),'fallback');assert.equal(x.updates(),0)});
 test('native credits close prevents purchase',()=>{let x=fixture(Decimal,'ee20',0,true);assert.equal(x.u.purchase(),false);assert.equal(x.run(1),'fallback');assert.equal(x.updates(),0)});
+
+test('native generator single purchases respect per-key 12-buy limit',()=>{const x=fixture(Decimal,'ee19',0,false,{generator:true,galaxyGeneratorGalaxies:'1e1000'});assert.equal(x.run(1),'pursuing');assert.equal(x.gen.additive.boughtAmount,12);assert.equal(x.gen.multiplicative.boughtAmount,12);assert.ok(x.p.antimatter.eq('ee19'));assert.equal(x.updates(),24)});
+test('native generator AM purchase cannot consume endgame reward eligibility',()=>{const x=fixture(Decimal,'ee16',0,false,{generator:true,antiLevel:8});assert.ok(x.gen.antimatterMult.canBeBought);assert.equal(x.run(1),'pursuing');assert.equal(x.gen.antimatterMult.boughtAmount,8);assert.ok(x.p.antimatter.eq('ee16'));assert.equal(x.updates(),0)});
+test('native generator AM purchase with safe headroom remains reward eligible',()=>{const x=fixture(Decimal,'ee19',0,false,{generator:true,antiLevel:8});assert.equal(x.run(1),'pursuing');assert.ok(x.gen.antimatterMult.boughtAmount>8);assert.ok(x.p.antimatter.gte(x.DC.E9E15));});
+test('unexpected generator currency identity prevents native purchase',()=>{const x=fixture(Decimal,'ee19',0,false,{generator:true,mismatch:true});assert.ok(x.gen.IPMult.canBeBought);assert.equal(x.run(1),'pursuing');assert.equal(x.gen.IPMult.boughtAmount,0);assert.ok(x.p.antimatter.eq('ee19'));assert.equal(x.updates(),0)});
