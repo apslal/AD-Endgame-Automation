@@ -16,3 +16,18 @@ jobs:
       - run: node --test recovery-manager/production/generator-armageddon.test.cjs recovery-manager/production/beu16.test.cjs
         env:
           AD_CANDIDATE_FILE: ${{ github.workspace }}/recovery-manager/production/candidate.js
+      - uses: actions/checkout@v4
+        with:
+          repository: gyeol0710/antimatter-dimensions-endgame-korean
+          ref: 4e0f216870eb2551446e79f228b1f6ceacd4701d
+          path: korean-source
+          persist-credentials: false
+      - name: Install and verify pinned Decimal library
+        run: |
+          npm install --prefix "$RUNNER_TEMP/beu16-deps" --ignore-scripts --no-audit --no-fund --save-exact break_eternity.js@2.1.1
+          node -e 'const assert=require("node:assert/strict"),a=require(process.env.RUNNER_TEMP+"/beu16-deps/package-lock.json").packages["node_modules/break_eternity.js"],b=require("./korean-source/package-lock.json").packages["node_modules/break_eternity.js"];assert.equal(a.version,b.version);assert.equal(a.integrity,b.integrity)'
+      - name: Test actual Korean source purchase methods in isolated harness
+        run: node --test recovery-manager/production/beu16-native.test.cjs
+        env:
+          AD_KOREAN_SOURCE: ${{ github.workspace }}/korean-source
+          AD_DECIMAL_PATH: ${{ runner.temp }}/beu16-deps/node_modules/break_eternity.js
