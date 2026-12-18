@@ -1,0 +1,80 @@
+'use strict';
+const fs=require('node:fs'),assert=require('node:assert/strict'),{test}=require('node:test');
+const code=fs.readFileSync(process.env.AD_CANDIDATE_FILE||require('node:path').join(__dirname,'candidate.js'),'utf8');
+const patch=code.slice(code.indexOf('function postBEUPower('),code.indexOf('function postGrowth('));
+const f=new Function("function fixture(opt={}){\n class N{constructor(x){this.v=x instanceof N?x.v:x==='ee21'?1e21:Number(x)}eq(x){return this.v===new N(x).v}gt(x){return this.v>new N(x).v}gte(x){return this.v>=new N(x).v}sub(x){return new N(this.v-new N(x).v)}}\n let balance=opt.am??1e19,calls=0,post={at:0},cycle='c';\n const p={breakEternityRebuyables:[1,1,1,1,1,opt.prior??1,opt.saveLevel??opt.level??0],break2:true,dilation:{active:true},challenge:{},celestials:{pelle:{galaxyGenerator:{phase:5}}},get antimatter(){return balance}};\n const ref=p,key=()=>cycle,safeNormal=()=>!opt.unsafe,D=x=>new N(x),am=()=>D(balance),saveGrowth=()=>!opt.storageFail,record=()=>{},logLinear=x=>D(x).v,estimateGrowth=()=>opt.eta??null,POST_BEU15_KEYS=['antimatterMult'];\n const u={boughtAmount:opt.level??0,isRebuyable:true,cost:opt.cost??'ee21',get canBeBought(){return opt.can??(balance>=1e21)},purchase(){calls++;this.boughtAmount++;p.breakEternityRebuyables[6]++;if(opt.spend)balance=0;return !opt.fail}};\n const w={BreakEternityUpgrade:{galaxyScaleDelay:{boughtAmount:opt.apiPrior??opt.prior??1},infinityPowerConversion:u},DC:{E9E15:9e15},Pelle:{isDoomed:!opt.notDoom,hasGalaxyGenerator:true},AutomatorBackend:{isOn:false},GalaxyGenerator:{isCapped:false,sacrificeActive:false},GalaxyGeneratorUpgrades:{},...Object.fromEntries(['Teresa','Effarig','Enslaved','V','Ra','Laitela'].map(k=>[k,{isRunning:false}]))};\n PATCH\n return {run:t=>postBEUPower(w,p,t),calls:()=>calls,post,setAM:v=>balance=v};\n}".replace('PATCH',patch)+'return fixture')();
+const cases=[["below cost",()=>f().run(0)==="pursuing"],["exact cost",()=>{let x=f({am:1e21});return x.run(0)==="acquired"&&x.calls()===1&&x.run(1)==="fallback"}],["already bought",()=>f({level:1}).run(0)==="fallback"],["unsafe",()=>f({unsafe:true,am:1e21}).run(0)==="fallback"],["not doomed",()=>f({notDoom:true}).run(0)==="fallback"],["wrong cost",()=>f({cost:1e19}).run(0)==="fallback"],["reward gate",()=>f({am:1}).run(0)==="fallback"],["timeout",()=>f().run(1800000)==="fallback"],["stall",()=>{let x=f();return [0,30000,60000].every(t=>x.run(t)==="pursuing")&&x.run(90000)==="fallback"&&x.run(91000)==="fallback"}],["eta",()=>{let x=f({eta:2e6});x.run(0);x.setAM(2e19);return x.run(30000)==="fallback"}],...["storageFail","spend","fail"].map(k=>[k,()=>{try{f({am:1e21,[k]:true}).run(0);return false}catch{return true}}])];
+for(const [name,fn] of cases)test(name,()=>assert.equal(fn(),true));
+
+test('affordable BEU Power at the exact 30-minute deadline does not purchase', () => {
+  const state = f({ am: 1e21 });
+  assert.equal(state.run(1800000), 'fallback');
+  assert.equal(state.calls(), 0);
+});
+
+test('legacy completed growth checkpoint does not bypass the new BEU Power decision', () => {
+  const start = code.indexOf('function postGrowth(');
+  const end = code.indexOf('integrated.postGrowth=postGrowth;', start);
+  assert.ok(start >= 0 && end > start, 'production postGrowth function must exist');
+  const check = new Function(`
+    let post = null, decisions = 0;
+    const Date = { now: () => 60000 };
+    const player = { break2: true, breakEternityRebuyables: [1, 1, 1, 1, 1, 1, 0] };
+    const w = { player, Pelle: { isDoomed: true } };
+    const CFG = { checkMs: 1000, maxPostMs: 1800000 };
+    const safeNormal = () => true, am = () => 1e21, logAM = x => x;
+    const loadGrowth = () => ({ at: 30000, done: true, reason: 'rate_not_improving' });
+    const saveGrowth = () => true;
+    const postBEUPower = () => { decisions++; return 'pursuing'; };
+    ${code.slice(start, end)}
+    return { result: postGrowth(w, {}), decisions };
+  `)();
+  assert.deepEqual(check, { result: true, decisions: 1 });
+});
+
+test('API/save mismatch never purchases',()=>{const x=f({am:1e21,saveLevel:1});assert.equal(x.run(0),'fallback');assert.equal(x.calls(),0);});
+test('invalid timestamp never purchases',()=>{for(const time of [-1,NaN,Infinity]){const x=f({am:1e21});assert.equal(x.run(time),'fallback');assert.equal(x.calls(),0);}});
+function integratedFixture(saved,decision,now=60000){
+ const start=code.indexOf('function postGrowth('),end=code.indexOf('integrated.postGrowth=postGrowth;',start);
+ return new Function('saved','decision','now',`
+ let post=null,decisions=0,writes=[],records=[];
+ const Date={now:()=>now},player={break2:true,breakEternityRebuyables:[1,1,1,1,1,1,0]},w={player,Pelle:{isDoomed:true}};
+ const CFG={checkMs:1000,maxPostMs:300000},safeNormal=()=>true,am=()=>1e21,logAM=x=>x,loadGrowth=()=>saved,saveGrowth=(phase,x)=>{writes.push(JSON.parse(JSON.stringify(x)));return true},record=(...x)=>records.push(x),postBEUPower=()=>{decisions++;return decision};
+ ${code.slice(start,end)}
+ return {result:postGrowth(w,{}),decisions,post,writes,records};
+ `)(saved,decision,now);
+}
+test('completed v4.3.13 checkpoint never reopens',()=>{let x=integratedFixture({at:30000,done:true,reason:'time_limit',beuPowerDecisionVersion:1},'pursuing');assert.equal(x.result,false);assert.equal(x.decisions,0)});
+test('legacy completed checkpoint past deadline never reopens',()=>{let x=integratedFixture({at:0,done:true,reason:'time_limit'},'pursuing',1800000);assert.equal(x.result,false);assert.equal(x.decisions,0)});
+test('legacy unknown completion reason remains closed',()=>{let x=integratedFixture({at:30000,done:true,reason:null},'pursuing');assert.equal(x.result,false);assert.equal(x.decisions,0)});
+test('acquired target persists completion for native reset gate',()=>{let x=integratedFixture({at:30000,done:false},'acquired');assert.equal(x.result,false);assert.equal(x.post.done,true);assert.equal(x.post.reason,'beu_power_acquired');assert.equal(x.writes.at(-1).beuPowerDecisionVersion,1);});
+test('fallback after pursuit persists stopped state before normal time limit',()=>{let x=integratedFixture({at:0,done:false,beuPower:{at:0,base:1,last:1,flat:0}},'fallback',300000);assert.equal(x.result,false);assert.equal(x.post.beuPower.stopped,true);assert.equal(x.post.done,true);});
+
+function resetFixture(level,expected){
+ const start=code.indexOf('function validResetResult('),end=code.indexOf('function autoEndgame(',start);
+ return new Function('level','expected',`
+ const D=x=>({gte:y=>Number(x)>=Number(y?.n??y),gt:y=>Number(x)>Number(y?.n??y),plus:y=>({n:Number(x)+Number(y?.n??y)})});
+ const resetRewardHistory=p=>p.records.recentEndgames[0];
+ ${code.slice(start,end)}
+ const p={endgames:2,breakEternityRebuyables:[1,1,1,1,1,1,level],records:{recentEndgames:[['1','2','3','4','1']]},endgame:{celestialPoints:13,doomedParticles:24}};
+ return validResetResult({before:1,previous:['0'],balanceCP:10,expectedCP:3,balanceDP:20,expectedDP:4,...(expected===undefined?{}:{expectedBEUPower:expected})},p);
+ `)(level,expected);
+}
+test('legacy reward journal remains valid without BEU Power field',()=>assert.equal(resetFixture(0,undefined),true));
+test('reward reset preserves acquired BEU Power level',()=>assert.equal(resetFixture(1,1),true));
+test('reward reset with missing BEU Power fails validation even when rewards match',()=>assert.equal(resetFixture(0,1),false));
+test('reward reset rejects malformed BEU Power checkpoint',()=>assert.equal(resetFixture(1,'1'),false));
+test('pre-reset state mismatch is rejected before native reset',()=>{
+ const start=code.indexOf('function autoEndgame('),end=code.indexOf('function fail(',start);
+ const run=new Function(`
+ const p={breakEternityRebuyables:[1,1,1,1,1,1,0]},ref=p,cycle='c',key=()=>cycle,safeNormal=()=>true,post={done:true,reason:'beu_power_acquired'},integrated={resetReady:true};
+ let called=0;const game={player:p,Pelle:{isDoomed:true},isEndgameAvailable:()=>true,BreakEternityUpgrade:{infinityPowerConversion:{boughtAmount:0}},Endgame:{hotkeyReset(){called++}}};
+ ${code.slice(start,end)}
+ try{autoEndgame();return {called,rejected:false}}catch(e){return {called,rejected:String(e.message).includes('힘의 축적')}}
+ `)();
+ assert.deepEqual(run,{called:0,rejected:true});
+});
+
+test('missing previous milestone blocks power conversion',()=>{const x=f({am:1e21,prior:0});assert.equal(x.run(0),'fallback');assert.equal(x.calls(),0)});
+test('prior API and save mismatch blocks power conversion',()=>{const x=f({am:1e21,apiPrior:0});assert.equal(x.run(0),'fallback');assert.equal(x.calls(),0)});
+test('completed previous milestone is not reopened in same cycle',()=>{const x=integratedFixture({at:30000,done:true,reason:'beu16_acquired',beu16DecisionVersion:1},'pursuing');assert.equal(x.result,false);assert.equal(x.decisions,0)});
