@@ -1,0 +1,18 @@
+name: BEU16 development verification
+on:
+  push:
+    branches: [beu16-v4.3.12-dev]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check recovery-manager/production/candidate.js
+      - run: node --test recovery-manager/production/generator-armageddon.test.cjs recovery-manager/production/beu16.test.cjs
+        env:
+          AD_CANDIDATE_FILE: ${{ github.workspace }}/recovery-manager/production/candidate.js
