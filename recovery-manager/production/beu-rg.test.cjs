@@ -26,6 +26,7 @@ test('legacy completed growth checkpoint does not bypass the new RG scaling deci
     const loadGrowth = () => ({ at: 30000, done: true, reason: 'rate_not_improving' });
     const saveGrowth = () => true;
     const postBEURG = () => { decisions++; return 'pursuing'; };
+    ${code.slice(code.indexOf('function chainLevels('),code.indexOf('function postGrowth('))}
     ${code.slice(start, end)}
     return { result: postGrowth(w, {}), decisions };
   `)();
@@ -40,6 +41,7 @@ function integratedFixture(saved,decision,now=60000){
  let post=null,decisions=0,writes=[],records=[];
  const Date={now:()=>now},player={break2:true,breakEternityRebuyables:[1,1,1,1,1,1,1,1,0]},w={player,Pelle:{isDoomed:true}};
  const CFG={checkMs:1000,maxPostMs:300000},safeNormal=()=>true,am=()=>1e23,logAM=x=>x,loadGrowth=()=>saved,saveGrowth=(phase,x)=>{writes.push(JSON.parse(JSON.stringify(x)));return true},record=(...x)=>records.push(x),postBEURG=()=>{decisions++;return decision};
+ ${code.slice(code.indexOf('function chainLevels('),code.indexOf('function postGrowth('))}
  ${code.slice(start,end)}
  return {result:postGrowth(w,{}),decisions,post,writes,records};
  `)(saved,decision,now);
@@ -55,6 +57,7 @@ function resetFixture(level,expected,prior=1,power=1,ep=1){
  return new Function('level','expected','prior','power','ep',`
  const D=x=>({gte:y=>Number(x)>=Number(y?.n??y),gt:y=>Number(x)>Number(y?.n??y),plus:y=>({n:Number(x)+Number(y?.n??y)})});
  const resetRewardHistory=p=>p.records.recentEndgames[0];
+ ${code.slice(code.indexOf('function chainLevels('),code.indexOf('function postGrowth('))}
  ${code.slice(start,end)}
  const p={endgames:2,breakEternityRebuyables:[1,1,1,1,1,prior,power,ep,level],records:{recentEndgames:[['1','2','3','4','1']]},endgame:{celestialPoints:13,doomedParticles:24}};
  return validResetResult({before:1,previous:['0'],balanceCP:10,expectedCP:3,balanceDP:20,expectedDP:4,...(expected===undefined?{} :{expectedBEURG:expected,expectedBEUEP:1,expectedBEUPower:1,expectedBEU16:1})},p);
@@ -69,6 +72,7 @@ test('pre-reset state mismatch is rejected before native reset',()=>{
  const run=new Function(`
  const p={breakEternityRebuyables:[1,1,1,1,1,1,1,1,0]},ref=p,cycle='c',key=()=>cycle,safeNormal=()=>true,post={done:true,reason:'beu_rg_acquired'},integrated={resetReady:true};
  let called=0;const game={player:p,Pelle:{isDoomed:true},isEndgameAvailable:()=>true,BreakEternityUpgrade:{replicantiGalaxyPower:{boughtAmount:0}},Endgame:{hotkeyReset(){called++}}};
+ ${code.slice(code.indexOf('function chainLevels('),code.indexOf('function postGrowth('))}
  ${code.slice(start,end)}
  try{autoEndgame();return {called,rejected:false}}catch(e){return {called,rejected:String(e.message).includes('스케일링 유예')}}
  `)();
