@@ -890,7 +890,6 @@ function validResetResult(j,p){const after=Number(p?.endgames),history=resetRewa
 function autoEndgame(){const p=game.player;if(!integrated.resetReady||integrated.error||integrated.paused)return false;
  if(!p||key(p)!==cycle||p!==ref||!safeNormal(p)||game.Pelle?.isDoomed!==true||game.isEndgameAvailable?.()!==true)return false;
  if(!post?.done)return false;
- const sj=readShardJournal();if(sj&&sj.status!=='complete')throw Error('현실 파편 복구 미완료 · 자동 엔드게임 차단');
  const expectedBEUSecond=post.secondChain?secondCheckpoint(game,p).expected:(!post.chain?secondLevels(p):null);
  if(expectedBEUSecond&&!secondMatches(game,p,expectedBEUSecond))throw Error('2회차 목표 초기화 전 업그레이드 보존 확인 실패');
  const expectedBEUChain=post.chain?chainCheckpoint(game,p).expected:chainLevels(p);
@@ -910,6 +909,7 @@ function autoEndgame(){const p=game.player;if(!integrated.resetReady||integrated
  if(typeof game.Endgame?.hotkeyReset!=='function'||typeof game.gainedCelestialPoints!=='function'||typeof game.gainedDoomedParticles!=='function')throw Error('정상 엔드게임 보상 API 확인 실패');
  const before=Number(p.endgames),cp=D(game.gainedCelestialPoints()),dp=D(game.gainedDoomedParticles()),previous=resetRewardHistory(p);
  if(!Number.isFinite(before)||before<0||!cp.gte(0)||!dp.gte(0)||!previous||p.endgame?.celestialPoints==null||p.endgame?.doomedParticles==null)throw Error('엔드게임 보상 또는 완료 이력 확인 실패');
+ const sj=readShardJournal();if(sj&&sj.status!=='complete')throw Error('현실 파편 복구 미완료 · 자동 엔드게임 차단');
  verifyResetJournal(p);
  const j={cycle,status:'pending',before,at:new Date().toISOString(),AM:String(p.antimatter),expectedCP:String(cp),expectedDP:String(dp),balanceCP:String(p.endgame.celestialPoints),balanceDP:String(p.endgame.doomedParticles),previous,...(expectedBEU16!=null?{expectedBEU16}:{}),...(expectedBEUPower!=null?{expectedBEUPower}:{}),...(expectedBEUEP!=null?{expectedBEUEP}:{}),...(expectedBEURG!=null?{expectedBEURG}:{}),...(expectedBEUChain!=null?{expectedBEUChain}:{}),...(expectedBEUSecond!=null?{expectedBEUSecond}:{})};
  // Do not mutate the save if durable intent cannot be recorded.
