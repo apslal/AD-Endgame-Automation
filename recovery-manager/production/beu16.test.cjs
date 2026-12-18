@@ -49,3 +49,28 @@ test('legacy completed checkpoint past deadline never reopens',()=>{let x=integr
 test('legacy unknown completion reason remains closed',()=>{let x=integratedFixture({at:30000,done:true,reason:null},'pursuing');assert.equal(x.result,false);assert.equal(x.decisions,0)});
 test('acquired target persists completion for native reset gate',()=>{let x=integratedFixture({at:30000,done:false},'acquired');assert.equal(x.result,false);assert.equal(x.post.done,true);assert.equal(x.post.reason,'beu16_acquired');assert.equal(x.writes.at(-1).beu16DecisionVersion,1);});
 test('fallback after pursuit persists stopped state before normal time limit',()=>{let x=integratedFixture({at:0,done:false,beu16:{at:0,base:1,last:1,flat:0}},'fallback',300000);assert.equal(x.result,false);assert.equal(x.post.beu16.stopped,true);assert.equal(x.post.done,true);});
+
+function resetFixture(level,expected){
+ const start=code.indexOf('function validResetResult('),end=code.indexOf('function autoEndgame(',start);
+ return new Function('level','expected',`
+ const D=x=>({gte:y=>Number(x)>=Number(y?.n??y),gt:y=>Number(x)>Number(y?.n??y),plus:y=>({n:Number(x)+Number(y?.n??y)})});
+ const resetRewardHistory=p=>p.records.recentEndgames[0];
+ ${code.slice(start,end)}
+ const p={endgames:2,breakEternityRebuyables:[1,1,1,1,1,level],records:{recentEndgames:[['1','2','3','4','1']]},endgame:{celestialPoints:13,doomedParticles:24}};
+ return validResetResult({before:1,previous:['0'],balanceCP:10,expectedCP:3,balanceDP:20,expectedDP:4,...(expected===undefined?{}:{expectedBEU16:expected})},p);
+ `)(level,expected);
+}
+test('legacy reward journal remains valid without BEU16 field',()=>assert.equal(resetFixture(0,undefined),true));
+test('reward reset preserves acquired BEU16 level',()=>assert.equal(resetFixture(1,1),true));
+test('reward reset with missing BEU16 fails validation even when rewards match',()=>assert.equal(resetFixture(0,1),false));
+test('reward reset rejects malformed BEU16 checkpoint',()=>assert.equal(resetFixture(1,'1'),false));
+test('pre-reset state mismatch is rejected before native reset',()=>{
+ const start=code.indexOf('function autoEndgame('),end=code.indexOf('function fail(',start);
+ const run=new Function(`
+ const p={breakEternityRebuyables:[1,1,1,1,1,0]},ref=p,cycle='c',key=()=>cycle,safeNormal=()=>true,post={done:true,reason:'beu16_acquired'},integrated={resetReady:true};
+ let called=0;const game={player:p,Pelle:{isDoomed:true},isEndgameAvailable:()=>true,BreakEternityUpgrade:{galaxyScaleDelay:{boughtAmount:0}},Endgame:{hotkeyReset(){called++}}};
+ ${code.slice(start,end)}
+ try{autoEndgame();return {called,rejected:false}}catch(e){return {called,rejected:String(e.message).includes('BEU16')}}
+ `)();
+ assert.deepEqual(run,{called:0,rejected:true});
+});
