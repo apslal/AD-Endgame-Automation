@@ -20,7 +20,7 @@ try{const old=JSON.parse(localStorage.getItem('AD-Integrated-v41-research')||'nu
 function record(type,detail={}){const row={at:new Date().toISOString(),cycle,type,...detail};diagnostic.push(row);if(diagnostic.length>300)diagnostic.shift();const log=game.Pelle?.isDoomed?integrated.step2?.log:integrated.step1?.log;log?.note(type,detail);try{localStorage.setItem('AD-Integrated-v4-diagnostics',JSON.stringify(diagnostic));}catch(e){console.warn('[AD v4] diagnostic storage',e);}}
 try{const old=JSON.parse(localStorage.getItem('AD-Integrated-v4-diagnostics')||'[]');if(Array.isArray(old))diagnostic=old.slice(-300);}catch(e){}
 function loadGrowth(phase){try{const x=JSON.parse(localStorage.getItem('AD-Integrated-v4-growth-'+phase)||'null');return x?.cycle===cycle&&Number.isFinite(x.at)?x:null;}catch(e){return null;}}
-function saveGrowth(phase,x){try{localStorage.setItem('AD-Integrated-v4-growth-'+phase,JSON.stringify({cycle,at:x.at,done:x.done,reason:x.reason??null,...(phase==='post'?{beu16DecisionVersion:x.beu16DecisionVersion??null,...(x.beu16?{beu16:x.beu16}:{}),beuPowerDecisionVersion:x.beuPowerDecisionVersion??null,...(x.beuPower?{beuPower:x.beuPower}:{}),beuEPDecisionVersion:x.beuEPDecisionVersion??null,...(x.beuEP?{beuEP:x.beuEP}:{}),beuRGDecisionVersion:x.beuRGDecisionVersion??null,...(x.beuRG?{beuRG:x.beuRG}:{})}:{})}));return true;}catch(e){researchError='파밍 제한 저장 실패: '+String(e?.message||e);return false;}}
+function saveGrowth(phase,x){try{localStorage.setItem('AD-Integrated-v4-growth-'+phase,JSON.stringify({cycle,at:x.at,done:x.done,reason:x.reason??null,...(phase==='post'?{beu16DecisionVersion:x.beu16DecisionVersion??null,...(x.beu16?{beu16:x.beu16}:{}),beuPowerDecisionVersion:x.beuPowerDecisionVersion??null,...(x.beuPower?{beuPower:x.beuPower}:{}),beuEPDecisionVersion:x.beuEPDecisionVersion??null,...(x.beuEP?{beuEP:x.beuEP}:{}),beuRGDecisionVersion:x.beuRGDecisionVersion??null,...(x.beuRG?{beuRG:x.beuRG}:{}),chainDecisionVersion:x.chainDecisionVersion??null,...(x.chain?{chain:x.chain}:{})}:{})}));return true;}catch(e){researchError='파밍 제한 저장 실패: '+String(e?.message||e);return false;}}
 function key(p){return [p.records?.gameCreatedTime,p.records?.fullGameCompletions,p.endgames].map(String).join(':');}
 function safeNormal(p){return !!p&&p.disablePostReality===false&&p.isGameEnd===false&&game.GameEnd?.creditsEverClosed!==true&&game.GameEnd?.removeAdditionalEnd!==true&&game.Alpha?.isRunning===false&&game.LHC?.voidRunning===false&&game.LHC?.nullifiedVoidRunning===false&&p.endgame?.overcharge?.isRunning===false;}
 function safePre(p){return safeNormal(p)&&game.Pelle?.isDoomed===false&&!p.challenge?.normal?.current&&!p.challenge?.infinity?.current&&!p.challenge?.eternity?.current&&['Teresa','Effarig','Enslaved','V','Ra','Laitela'].every(k=>game[k]?.isRunning===false)&&game.AutomatorBackend?.isOn!==true;}
@@ -77,7 +77,7 @@ function preTick(){const p=game.player,now=Date.now();if(!pre){const saved=loadG
  if(!safePre(p)){integrated.preReady=false;releasePre();if(safeNormal(p)&&game.Pelle?.isDoomed===false&&game.AutomatorBackend?.isOn===false&&['Teresa','Effarig','Enslaved','V','Ra','Laitela'].some(k=>game[k]?.isRunning===true)&&!p.challenge?.normal?.current&&!p.challenge?.infinity?.current&&!p.challenge?.eternity?.current){endPre('special_reality_skip_optional_growth');return;}lastGrowth='스텝 1-B · 일반 현실/오토메이터 종료 대기';return;}
  if(preElapsed(now)>=CFG.maxPreMs){endPre('time_limit');return;}if(now-pre.last<CFG.checkMs)return;pre.last=now;
  const r=researchCycle(),current=logLinear(am());if(current!=null&&(r.peakPreLog==null||current>r.peakPreLog)){r.peakPreLog=current;r.peakPreAM=String(am());}
- const options=beuOptions();const next=options.find(x=>x.u.canBeBought===true);
+ const available=beuOptions(),ordered=chainTarget(p);const options=ordered?available.filter(x=>x.k===ordered.key):available;const next=options.find(x=>x.u.canBeBought===true);
  if(next){if(purchase(next.u,'BEU',next.k)){pre.base=logLinear(am());pre.baseAt=now;pre.evalAt=now;pre.flat=0;pre.eta=null;pre.target=null;pre.lastObserved=pre.base;}return;}
  if(!options.length){if(packBuy(false))return;endPre('no_supported_BEU_target');return;}
  holdPre();if(!pre.prepared){pre.prepared=true;const n=fillAMSlots();decisionPre('AM_strategy_observe',{addedGlyphs:n,glyphs:researchSnapshot(false)?.glyphs,dilation:p.dilation?.active});pre.base=logLinear(am());pre.baseAt=now;pre.evalAt=now;pre.lastObserved=pre.base;}
@@ -293,9 +293,9 @@ function postBEUEP(w,p,now){
  return 'pursuing';
 }
 // First replicated galaxy scaling milestone, preserving all three previous targets.
-function postBEURG(w,p,now){
- const u=w.BreakEternityUpgrade?.replicantiGalaxyPower, gate=w.DC?.E9E15;
- if(!u||u.boughtAmount!==0||p.breakEternityRebuyables?.[8]!==0||!Number.isSafeInteger(p.breakEternityRebuyables?.[5])||p.breakEternityRebuyables[5]<1||w.BreakEternityUpgrade?.galaxyScaleDelay?.boughtAmount!==p.breakEternityRebuyables[5])return 'fallback';
+function postBEURG(w,p,now,target=null){
+ const u=w.BreakEternityUpgrade?.[target?.key??'replicantiGalaxyPower'], gate=w.DC?.E9E15;
+ if(!u||u.boughtAmount!==(target?.before??0)||p.breakEternityRebuyables?.[target?.id??8]!== (target?.before??0)||!Number.isSafeInteger(p.breakEternityRebuyables?.[5])||p.breakEternityRebuyables[5]<1||w.BreakEternityUpgrade?.galaxyScaleDelay?.boughtAmount!==p.breakEternityRebuyables[5])return 'fallback';
  if(!Number.isSafeInteger(p.breakEternityRebuyables?.[6])||p.breakEternityRebuyables[6]<1||w.BreakEternityUpgrade?.infinityPowerConversion?.boughtAmount!==p.breakEternityRebuyables[6])return 'fallback';
  if(!Number.isSafeInteger(p.breakEternityRebuyables?.[7])||p.breakEternityRebuyables[7]<1||w.BreakEternityUpgrade?.epMultiplierDelay?.boughtAmount!==p.breakEternityRebuyables[7])return 'fallback';
  if(!Number.isFinite(now-post.at)||now<post.at||now-post.at>=1800000)return 'fallback';
@@ -305,19 +305,26 @@ function postBEURG(w,p,now){
  p.endgame?.respec===true||p.celestials?.teresa?.disCharge===true||p.endgame?.overcharge?.discharge?.infinite===true||
  !['Teresa','Effarig','Enslaved','V','Ra','Laitela'].every(k=>w[k]?.isRunning===false))return 'fallback';
  if(gate==null||u.isRebuyable!==true||typeof u.purchase!=='function'||u.cost==null||
- !D(u.cost).eq(D('ee23'))||!D(u.cost).gt(gate)||!am().gte(gate)||!D(p.antimatter).gte(gate))return 'fallback';
+ !D(u.cost).eq(D(target?.cost??'ee23'))||!D(u.cost).gt(gate)||!am().gte(gate)||!D(p.antimatter).gte(gate))return 'fallback';
  if(u.canBeBought===true&&am().gte(u.cost)){
+   if(target){post.chain.pending={slot:target.slot,level:target.level};}
    if(!saveGrowth('post',post))throw Error('스케일링 유예 구매 전 기록 저장 실패');
    const prior=p.breakEternityRebuyables[5],priorPower=p.breakEternityRebuyables[6],priorEP=p.breakEternityRebuyables[7],before=am(),ok=u.purchase();
-   if(ok!==true||u.boughtAmount!==1||p.breakEternityRebuyables?.[8]!==1||p.breakEternityRebuyables?.[5]!==prior||w.BreakEternityUpgrade?.galaxyScaleDelay?.boughtAmount!==prior||p.breakEternityRebuyables?.[6]!==priorPower||w.BreakEternityUpgrade?.infinityPowerConversion?.boughtAmount!==priorPower||p.breakEternityRebuyables?.[7]!==priorEP||w.BreakEternityUpgrade?.epMultiplierDelay?.boughtAmount!==priorEP||!am().eq(before)||!D(p.antimatter).gte(gate))throw Error('스케일링 유예 구매 검증 실패 · 자동 재시도 차단');
-   record('post_beu_rg_acquired',{level:1,AM:String(am()),elapsedMs:now-post.at});
+   if(ok!==true||u.boughtAmount!==(target?.level??1)||p.breakEternityRebuyables?.[target?.id??8]!== (target?.level??1)||p.breakEternityRebuyables?.[5]!==prior||w.BreakEternityUpgrade?.galaxyScaleDelay?.boughtAmount!==prior||p.breakEternityRebuyables?.[6]!==priorPower||w.BreakEternityUpgrade?.infinityPowerConversion?.boughtAmount!==priorPower||p.breakEternityRebuyables?.[7]!==priorEP||w.BreakEternityUpgrade?.epMultiplierDelay?.boughtAmount!==priorEP||!am().eq(before)||!D(p.antimatter).gte(gate))throw Error('스케일링 유예 구매 검증 실패 · 자동 재시도 차단');
+   if(target){
+     const expected=post.chain.expected.slice();expected[target.slot]=target.level;
+     if(!chainMatches(w,p,expected))throw Error('연속 목표 구매 후 기존 업그레이드 보존 실패');
+     post.chain.expected=expected;post.chain.acquired++;post.chain.pending=null;post.chain.trend=null;
+     if(!saveGrowth('post',post))throw Error('연속 목표 구매 완료 기록 저장 실패');
+   }
+   record('post_beu_'+(target?.event??'rg')+'_acquired',{level:target?.level??1,AM:String(am()),elapsedMs:now-post.at});
    return 'acquired';
  }
  const G=w.GalaxyGenerator;
  if(w.Pelle.hasGalaxyGenerator!==true||G?.isCapped!==false||G.sacrificeActive!==false||p.celestials?.pelle?.galaxyGenerator?.phase!==5||!w.GalaxyGeneratorUpgrades)return 'fallback';
  const curr=logLinear(am()),goal=logLinear(u.cost);
  if(curr==null||goal==null||!Number.isFinite(now-post.at)||now<post.at)return 'fallback';
- const t=post.beuRG??(post.beuRG={at:now,base:curr,last:curr,flat:0});
+ const t=target?(post.chain.trend?.id===target.id?post.chain.trend:(post.chain.trend={id:target.id,at:now,base:curr,last:curr,flat:0})):(post.beuRG??(post.beuRG={at:now,base:curr,last:curr,flat:0}));
  if(t.stopped===true||now-post.at>=1800000)return 'fallback';
  if(!saveGrowth('post',post))throw Error('스케일링 유예 성장 기록 저장 실패');
  const counts={},currencyKeys={antimatterMult:'antimatter',IPMult:'infinityPoints',EPMult:'eternityPoints',additive:'galaxyGeneratorGalaxies',multiplicative:'galaxyGeneratorGalaxies'};
@@ -335,20 +342,89 @@ function postBEURG(w,p,now){
  const after=logLinear(am());
  if(after==null)throw Error('스케일링 유예 성장 수치 확인 실패');
  if(Object.keys(counts).length){
-   record('post_beu_rg_generator',{counts,AM:String(am())});
+   record('post_beu_'+(target?.event??'rg')+'_generator',{counts,AM:String(am())});
    // A purchase changes the growth regime; do not extrapolate across it.
    t.at=now;t.base=after;t.last=after;t.flat=0;
  }else if(now-t.at>=30000){
    const eta=estimateGrowth(t.base,after,goal,now-t.at);
    t.flat=after<=t.last?t.flat+1:0;
-   record('post_beu_rg_growth',{AM:String(am()),etaMs:eta,flat:t.flat});
+   record('post_beu_'+(target?.event??'rg')+'_growth',{AM:String(am()),etaMs:eta,flat:t.flat});
    t.at=now;t.base=after;t.last=after;
    if(t.flat>=3||eta!==null&&eta>1800000-(now-post.at)){t.stopped=true;if(!saveGrowth('post',post))throw Error('스케일링 유예 중단 기록 저장 실패');return 'fallback';}
  }
  if(!saveGrowth('post',post))throw Error('스케일링 유예 성장 결과 저장 실패');
  return 'pursuing';
 }
-function postGrowth(w,log){const p=w.player;if(!safeNormal(p)||!w.Pelle?.isDoomed)return false;if(!post){const saved=loadGrowth('post');post={at:saved?.at??Date.now(),last:0,done:saved?.done===true,beu16DecisionVersion:1,beuPowerDecisionVersion:1,beuEPDecisionVersion:1,beuRGDecisionVersion:1,beuRG:saved?.beuRG&&Number.isFinite(saved.beuRG.at)&&Number.isFinite(saved.beuRG.base)&&Number.isFinite(saved.beuRG.last)&&Number.isSafeInteger(saved.beuRG.flat)&&saved.beuRG.flat>=0?saved.beuRG:null,beuEP:saved?.beuEP&&Number.isFinite(saved.beuEP.at)&&Number.isFinite(saved.beuEP.base)&&Number.isFinite(saved.beuEP.last)&&Number.isSafeInteger(saved.beuEP.flat)&&saved.beuEP.flat>=0?saved.beuEP:null,beuPower:saved?.beuPower&&Number.isFinite(saved.beuPower.at)&&Number.isFinite(saved.beuPower.base)&&Number.isFinite(saved.beuPower.last)&&Number.isSafeInteger(saved.beuPower.flat)&&saved.beuPower.flat>=0?saved.beuPower:null,reason:saved?.reason??null,baseAt:Date.now(),base:logAM(am()),beu16:saved?.beu16&&Number.isFinite(saved.beu16.at)&&Number.isFinite(saved.beu16.base)&&Number.isFinite(saved.beu16.last)&&Number.isSafeInteger(saved.beu16.flat)&&saved.beu16.flat>=0?saved.beu16:null};if(post.done&&saved?.beu16DecisionVersion!==1&&saved?.beu16==null&&['rate_not_improving','time_limit','beu15_acquired_400_priority'].includes(saved?.reason)&&p.breakEternityRebuyables?.[4]===1&&p.breakEternityRebuyables?.[5]===0&&Date.now()>=post.at&&Date.now()-post.at<1800000){post.done=false;post.reason=null;}if(post.done&&saved?.beuPowerDecisionVersion!==1&&saved?.beuPower==null&&['rate_not_improving','time_limit'].includes(saved?.reason)&&Number.isSafeInteger(p.breakEternityRebuyables?.[5])&&p.breakEternityRebuyables[5]>=1&&p.breakEternityRebuyables?.[6]===0&&Date.now()>=post.at&&Date.now()-post.at<1800000){post.done=false;post.reason=null;}if(post.done&&saved?.beuEPDecisionVersion!==1&&saved?.beuEP==null&&['rate_not_improving','time_limit'].includes(saved?.reason)&&[5,6].every(i=>Number.isSafeInteger(p.breakEternityRebuyables?.[i])&&p.breakEternityRebuyables[i]>=1)&&p.breakEternityRebuyables?.[7]===0&&Date.now()>=post.at&&Date.now()-post.at<1800000){post.done=false;post.reason=null;}if(post.done&&saved?.beuRGDecisionVersion!==1&&saved?.beuRG==null&&['rate_not_improving','time_limit'].includes(saved?.reason)&&[5,6,7].every(i=>Number.isSafeInteger(p.breakEternityRebuyables?.[i])&&p.breakEternityRebuyables[i]>=1)&&p.breakEternityRebuyables?.[8]===0&&Date.now()>=post.at&&Date.now()-post.at<1800000){post.done=false;post.reason=null;}if(!saveGrowth('post',post))throw Error('파밍 상태 저장 실패');}if(post.done)return false;const now=Date.now();if(now-post.last>=CFG.checkMs){const power=Number.isSafeInteger(p.breakEternityRebuyables?.[5])&&p.breakEternityRebuyables[5]>=1&&p.breakEternityRebuyables?.[6]===0;const ep=[5,6].every(i=>Number.isSafeInteger(p.breakEternityRebuyables?.[i])&&p.breakEternityRebuyables[i]>=1)&&p.breakEternityRebuyables?.[7]===0;const rg=[5,6,7].every(i=>Number.isSafeInteger(p.breakEternityRebuyables?.[i])&&p.breakEternityRebuyables[i]>=1)&&p.breakEternityRebuyables?.[8]===0;const goal=rg?postBEURG(w,p,now):ep?postBEUEP(w,p,now):power?postBEUPower(w,p,now):postBEU16(w,p,now);if(goal==='pursuing'||goal==='acquired'){post.last=now;post.baseRate=null;post.baseAt=now;if(goal==='acquired'){if(rg){post.beuRG=null;post.reason='beu_rg_acquired';}else if(ep){post.beuEP=null;post.reason='beu_ep_acquired';}else if(power){post.beuPower=null;post.reason='beu_power_acquired';}else{post.beu16=null;post.reason='beu16_acquired';}post.done=true;if(!saveGrowth('post',post))throw Error('BEU16 완료 기록 저장 실패');return false;}return true;}if(post.beuRG){post.beuRG.stopped=true;if(!saveGrowth('post',post))throw Error('스케일링 유예 중단 기록 저장 실패');}if(post.beuEP){post.beuEP.stopped=true;if(!saveGrowth('post',post))throw Error('소프트캡 방해 중단 기록 저장 실패');}if(post.beuPower){post.beuPower.stopped=true;if(!saveGrowth('post',post))throw Error('힘의 축적 중단 기록 저장 실패');}if(post.beu16){post.beu16.stopped=true;if(!saveGrowth('post',post))throw Error('BEU16 중단 기록 저장 실패');}}else if((post.beuRG&&!post.beuRG.stopped||post.beuEP&&!post.beuEP.stopped||post.beuPower&&!post.beuPower.stopped||post.beu16&&!post.beu16.stopped)&&now-post.at<1800000)return true;if(now-post.at>=CFG.maxPostMs){post.done=true;post.reason='time_limit';if(!saveGrowth('post',post))throw Error('파밍 종료 기록 저장 실패');record('post_growth_end',{reason:'time_limit'});return false;}if(now-post.last<CFG.checkMs)return true;post.last=now;
+// The ordered three-stage milestone uses one shared budget per endgame.
+function chainLevels(p){
+ const a=p?.breakEternityRebuyables;
+ if(!Array.isArray(a)||![0,5,6,7,8,9].every(i=>Number.isSafeInteger(a[i])&&a[i]>=0&&a[i]<=10))return null;
+ if(a[0]<1||[5,6,7].some(i=>a[i]<1))return null;
+ return [a[0],a[5],a[6],a[7],a[8],a[9]];
+}
+function chainTarget(p){
+ const v=chainLevels(p);if(!v)return null;
+ if(v[4]<1)return {id:8,key:'replicantiGalaxyPower',cost:'ee23',before:0,level:1,slot:4,label:'스케일링 유예',event:'rg'};
+ if(v[5]<1)return {id:9,key:'dilatedTimeMultiplier',cost:'ee24',before:0,level:1,slot:5,label:'곱셈 증폭',event:'dt'};
+ if(v[0]<2)return {id:0,key:'antimatterDimensionPow',cost:'ee25',before:1,level:2,slot:0,label:'반물질 거듭제곱 2회차',event:'ad2'};
+ return null;
+}
+function chainMatches(w,p,v){
+ const levels=chainLevels(p),keys=['antimatterDimensionPow','galaxyScaleDelay','infinityPowerConversion','epMultiplierDelay','replicantiGalaxyPower','dilatedTimeMultiplier'];
+ return Array.isArray(v)&&v.length===6&&levels!=null&&v.every((x,i)=>Number.isSafeInteger(x)&&x>=0&&x<=10&&levels[i]===x&&w.BreakEternityUpgrade?.[keys[i]]?.boughtAmount===x);
+}
+function chainCheckpoint(w,p){
+ const v=chainLevels(p);
+ if(!post.chain){
+   if(!v||!chainTarget(p))return null;
+   if(!chainMatches(w,p,v))throw Error('연속 목표 API와 세이브 불일치');
+   post.chain={expected:v,acquired:0,trend:null,pending:null};
+   if(!saveGrowth('post',post))throw Error('연속 목표 시작 기록 저장 실패');
+ }
+ const c=post.chain;
+ if(!c||!Array.isArray(c.expected)||c.expected.length!==6||!Number.isSafeInteger(c.acquired)||c.acquired<0||c.acquired>3)throw Error('연속 목표 기록 손상');
+ if(c.pending!=null){
+   const q=c.pending,old=c.expected,after=old.slice();
+   if(![0,4,5].includes(q.slot)||!Number.isSafeInteger(q.level)||q.level!==old[q.slot]+1||q.level!==(q.slot===0?2:1))throw Error('연속 목표 구매 예약 기록 손상');
+   const first=old[4]<1?4:old[5]<1?5:old[0]<2?0:-1;
+   if(first!==q.slot)throw Error('연속 목표 구매 순서 기록 불일치');
+   after[q.slot]=q.level;
+   if(chainMatches(w,p,after)){c.expected=after;c.acquired++;c.trend=null;record('post_beu_chain_reconciled',{slot:q.slot,level:q.level});}
+   else if(!chainMatches(w,p,old))throw Error('연속 목표 구매 복구 상태 불일치');
+   c.pending=null;
+   if(!saveGrowth('post',post))throw Error('연속 목표 복구 기록 저장 실패');
+ }
+ if(!chainMatches(w,p,c.expected))throw Error('연속 목표 보존 기록과 세이브 불일치');
+ return c;
+}
+function postBEUChain(w,p,now){
+ const c=chainCheckpoint(w,p);
+ if(!c)return 'inactive';
+ const target=chainTarget(p);
+ if(!target)return 'complete';
+ if(!Number.isFinite(now-post.at)||now<post.at||now-post.at>=1800000)return 'fallback';
+ const result=postBEURG(w,p,now,target);
+ if(result==='acquired'){
+   c.trend=null;
+   if(!saveGrowth('post',post))throw Error('연속 목표 진행 기록 저장 실패');
+   return chainTarget(p)?'pursuing':'complete';
+ }
+ return result;
+}
+function postGrowth(w,log){const p=w.player;if(!safeNormal(p)||!w.Pelle?.isDoomed)return false;if(!post){const saved=loadGrowth('post');post={at:saved?.at??Date.now(),last:0,done:saved?.done===true,beu16DecisionVersion:1,beuPowerDecisionVersion:1,beuEPDecisionVersion:1,beuRGDecisionVersion:1,chainDecisionVersion:1,chain:saved?.chain??null,beuRG:saved?.beuRG&&Number.isFinite(saved.beuRG.at)&&Number.isFinite(saved.beuRG.base)&&Number.isFinite(saved.beuRG.last)&&Number.isSafeInteger(saved.beuRG.flat)&&saved.beuRG.flat>=0?saved.beuRG:null,beuEP:saved?.beuEP&&Number.isFinite(saved.beuEP.at)&&Number.isFinite(saved.beuEP.base)&&Number.isFinite(saved.beuEP.last)&&Number.isSafeInteger(saved.beuEP.flat)&&saved.beuEP.flat>=0?saved.beuEP:null,beuPower:saved?.beuPower&&Number.isFinite(saved.beuPower.at)&&Number.isFinite(saved.beuPower.base)&&Number.isFinite(saved.beuPower.last)&&Number.isSafeInteger(saved.beuPower.flat)&&saved.beuPower.flat>=0?saved.beuPower:null,reason:saved?.reason??null,baseAt:Date.now(),base:logAM(am()),beu16:saved?.beu16&&Number.isFinite(saved.beu16.at)&&Number.isFinite(saved.beu16.base)&&Number.isFinite(saved.beu16.last)&&Number.isSafeInteger(saved.beu16.flat)&&saved.beu16.flat>=0?saved.beu16:null};if(post.done&&saved?.beu16DecisionVersion!==1&&saved?.beu16==null&&['rate_not_improving','time_limit','beu15_acquired_400_priority'].includes(saved?.reason)&&p.breakEternityRebuyables?.[4]===1&&p.breakEternityRebuyables?.[5]===0&&Date.now()>=post.at&&Date.now()-post.at<1800000){post.done=false;post.reason=null;}if(post.done&&saved?.beuPowerDecisionVersion!==1&&saved?.beuPower==null&&['rate_not_improving','time_limit'].includes(saved?.reason)&&Number.isSafeInteger(p.breakEternityRebuyables?.[5])&&p.breakEternityRebuyables[5]>=1&&p.breakEternityRebuyables?.[6]===0&&Date.now()>=post.at&&Date.now()-post.at<1800000){post.done=false;post.reason=null;}if(post.done&&saved?.beuEPDecisionVersion!==1&&saved?.beuEP==null&&['rate_not_improving','time_limit'].includes(saved?.reason)&&[5,6].every(i=>Number.isSafeInteger(p.breakEternityRebuyables?.[i])&&p.breakEternityRebuyables[i]>=1)&&p.breakEternityRebuyables?.[7]===0&&Date.now()>=post.at&&Date.now()-post.at<1800000){post.done=false;post.reason=null;}if(post.done&&saved?.beuRGDecisionVersion!==1&&saved?.beuRG==null&&['rate_not_improving','time_limit'].includes(saved?.reason)&&[5,6,7].every(i=>Number.isSafeInteger(p.breakEternityRebuyables?.[i])&&p.breakEternityRebuyables[i]>=1)&&p.breakEternityRebuyables?.[8]===0&&Date.now()>=post.at&&Date.now()-post.at<1800000){post.done=false;post.reason=null;}if(post.done&&saved?.chainDecisionVersion!==1&&saved?.chain==null&&['rate_not_improving','time_limit','beu_rg_acquired'].includes(saved?.reason)&&chainLevels(p)&&chainTarget(p)&&Date.now()>=post.at&&Date.now()-post.at<1800000){post.done=false;post.reason=null;}if(!saveGrowth('post',post))throw Error('파밍 상태 저장 실패');}if(post.done)return false;const now=Date.now();
+ if(post.chain||chainLevels(p)&&chainTarget(p)){
+   if(now-post.last<CFG.checkMs&&now>=post.at&&now-post.at<1800000)return true;
+   post.last=now;
+   const result=postBEUChain(w,p,now);
+   if(result==='pursuing'){post.baseRate=null;post.baseAt=now;return true;}
+   if(result==='complete'||result==='fallback'){
+     post.done=true;post.reason=result==='complete'?'beu_chain_complete':'beu_chain_deferred';
+     if(!saveGrowth('post',post))throw Error('연속 목표 종료 기록 저장 실패');
+     record('post_beu_chain_end',{reason:post.reason,acquired:post.chain?.acquired??0,expected:post.chain?.expected??null});
+     return false;
+   }
+ }
+if(now-post.last>=CFG.checkMs){const power=Number.isSafeInteger(p.breakEternityRebuyables?.[5])&&p.breakEternityRebuyables[5]>=1&&p.breakEternityRebuyables?.[6]===0;const ep=[5,6].every(i=>Number.isSafeInteger(p.breakEternityRebuyables?.[i])&&p.breakEternityRebuyables[i]>=1)&&p.breakEternityRebuyables?.[7]===0;const rg=[5,6,7].every(i=>Number.isSafeInteger(p.breakEternityRebuyables?.[i])&&p.breakEternityRebuyables[i]>=1)&&p.breakEternityRebuyables?.[8]===0;const goal=rg?postBEURG(w,p,now):ep?postBEUEP(w,p,now):power?postBEUPower(w,p,now):postBEU16(w,p,now);if(goal==='pursuing'||goal==='acquired'){post.last=now;post.baseRate=null;post.baseAt=now;if(goal==='acquired'){if(rg){post.beuRG=null;post.reason='beu_rg_acquired';}else if(ep){post.beuEP=null;post.reason='beu_ep_acquired';}else if(power){post.beuPower=null;post.reason='beu_power_acquired';}else{post.beu16=null;post.reason='beu16_acquired';}post.done=true;if(!saveGrowth('post',post))throw Error('BEU16 완료 기록 저장 실패');return false;}return true;}if(post.beuRG){post.beuRG.stopped=true;if(!saveGrowth('post',post))throw Error('스케일링 유예 중단 기록 저장 실패');}if(post.beuEP){post.beuEP.stopped=true;if(!saveGrowth('post',post))throw Error('소프트캡 방해 중단 기록 저장 실패');}if(post.beuPower){post.beuPower.stopped=true;if(!saveGrowth('post',post))throw Error('힘의 축적 중단 기록 저장 실패');}if(post.beu16){post.beu16.stopped=true;if(!saveGrowth('post',post))throw Error('BEU16 중단 기록 저장 실패');}}else if((post.beuRG&&!post.beuRG.stopped||post.beuEP&&!post.beuEP.stopped||post.beuPower&&!post.beuPower.stopped||post.beu16&&!post.beu16.stopped)&&now-post.at<1800000)return true;if(now-post.at>=CFG.maxPostMs){post.done=true;post.reason='time_limit';if(!saveGrowth('post',post))throw Error('파밍 종료 기록 저장 실패');record('post_growth_end',{reason:'time_limit'});return false;}if(now-post.last<CFG.checkMs)return true;post.last=now;
  const beu15=postBEU15(w,p,now);
  if(beu15==='pursuing')return true;
  if(beu15==='finish'){
@@ -383,11 +459,14 @@ function validResetResult(j,p){const after=Number(p?.endgames),history=resetRewa
  if(j.expectedBEUPower!=null&&(!Number.isSafeInteger(j.expectedBEUPower)||j.expectedBEUPower<1||!Number.isSafeInteger(p.breakEternityRebuyables?.[6])||p.breakEternityRebuyables[6]<j.expectedBEUPower))return false;
  if(j.expectedBEUEP!=null&&(!Number.isSafeInteger(j.expectedBEUEP)||j.expectedBEUEP<1||!Number.isSafeInteger(p.breakEternityRebuyables?.[7])||p.breakEternityRebuyables[7]<j.expectedBEUEP))return false;
  if(j.expectedBEURG!=null&&(!Number.isSafeInteger(j.expectedBEURG)||j.expectedBEURG<1||!Number.isSafeInteger(p.breakEternityRebuyables?.[8])||p.breakEternityRebuyables[8]<j.expectedBEURG))return false;
+ if(j.expectedBEUChain!=null){const v=chainLevels(p);if(!v||!Array.isArray(j.expectedBEUChain)||j.expectedBEUChain.length!==6||j.expectedBEUChain.some((x,i)=>!Number.isSafeInteger(x)||x<0||x>10||v[i]<x))return false;}
  return cp!=null&&dp!=null&&D(cp).gte(D(j.balanceCP).plus(j.expectedCP))&&D(dp).gte(D(j.balanceDP).plus(j.expectedDP));
 }
 function autoEndgame(){const p=game.player;if(!integrated.resetReady||integrated.error||integrated.paused)return false;
  if(!p||key(p)!==cycle||p!==ref||!safeNormal(p)||game.Pelle?.isDoomed!==true||game.isEndgameAvailable?.()!==true)return false;
  if(!post?.done)return false;
+ const expectedBEUChain=post.chain?chainCheckpoint(game,p).expected:chainLevels(p);
+ if(expectedBEUChain&&!chainMatches(game,p,expectedBEUChain))throw Error('연속 목표 초기화 전 업그레이드 보존 확인 실패');
  const expectedBEU16=['beu16_acquired','beu_power_acquired','beu_ep_acquired','beu_rg_acquired'].includes(post.reason)?p.breakEternityRebuyables?.[5]:null;
  const expectedBEUPower=['beu_power_acquired','beu_ep_acquired','beu_rg_acquired'].includes(post.reason)?p.breakEternityRebuyables?.[6]:null;
  const expectedBEUEP=['beu_ep_acquired','beu_rg_acquired'].includes(post.reason)?p.breakEternityRebuyables?.[7]:null;
@@ -404,7 +483,7 @@ function autoEndgame(){const p=game.player;if(!integrated.resetReady||integrated
  const before=Number(p.endgames),cp=D(game.gainedCelestialPoints()),dp=D(game.gainedDoomedParticles()),previous=resetRewardHistory(p);
  if(!Number.isFinite(before)||before<0||!cp.gte(0)||!dp.gte(0)||!previous||p.endgame?.celestialPoints==null||p.endgame?.doomedParticles==null)throw Error('엔드게임 보상 또는 완료 이력 확인 실패');
  verifyResetJournal(p);
- const j={cycle,status:'pending',before,at:new Date().toISOString(),AM:String(p.antimatter),expectedCP:String(cp),expectedDP:String(dp),balanceCP:String(p.endgame.celestialPoints),balanceDP:String(p.endgame.doomedParticles),previous,...(expectedBEU16!=null?{expectedBEU16}:{}),...(expectedBEUPower!=null?{expectedBEUPower}:{}),...(expectedBEUEP!=null?{expectedBEUEP}:{}),...(expectedBEURG!=null?{expectedBEURG}:{})};
+ const j={cycle,status:'pending',before,at:new Date().toISOString(),AM:String(p.antimatter),expectedCP:String(cp),expectedDP:String(dp),balanceCP:String(p.endgame.celestialPoints),balanceDP:String(p.endgame.doomedParticles),previous,...(expectedBEU16!=null?{expectedBEU16}:{}),...(expectedBEUPower!=null?{expectedBEUPower}:{}),...(expectedBEUEP!=null?{expectedBEUEP}:{}),...(expectedBEURG!=null?{expectedBEURG}:{}),...(expectedBEUChain!=null?{expectedBEUChain}:{})};
  // Do not mutate the save if durable intent cannot be recorded.
  writeResetJournal(j);integrated.resetReady=false;lastGrowth='엔드게임 보상 획득 중';
  record('auto_endgame_requested',j);integrated.step2.log.mark('auto_endgame_requested');integrated.step2.log.exportData();integrated.step1.log.exportData();saveResearch(true);
