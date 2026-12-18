@@ -564,8 +564,10 @@ function secondGeneratorWait(w,old,current,remaining){
  return best;
 }
 // Read-only late Armageddon research. Never call armageddon from this planner.
-function lateShardForecast(w,p){
- if(!supplementalSafe(w,p)||!supplementalRSAllowed(w,p)||p.celestials?.pelle?.galaxyGenerator?.phase!==5||w.GalaxyGenerator?.isCapped!==false||w.Pelle?.canArmageddon!==true)return null;
+function lateShardForecast(w,p,stage='late'){
+ const phase=p.celestials?.pelle?.galaxyGenerator?.phase;
+ const validPhase=stage==='late'?phase===5:stage==='early'&&Number.isSafeInteger(phase)&&phase>=2&&phase<5&&typeof w.isEndgameAvailable==='function'&&w.isEndgameAvailable()===false;
+ if(!validPhase||!supplementalSafe(w,p)||!supplementalRSAllowed(w,p)||w.GalaxyGenerator?.isCapped!==false||w.Pelle?.canArmageddon!==true)return null;
  const P=w.Pelle,U=w.PelleUpgrade,rs=w.Currency?.realityShards,u=w.GalaxyGeneratorUpgrades?.RSMult;
  if(!['timeStudiesNoReset','keepEternityChallenges','dilationUpgradesNoReset','tachyonParticlesNoReset'].every(k=>U?.[k]?.canBeApplied===true))return null;
  if(!u||u.currency!==rs||u.isAvailableForPurchase===false||u.isCapped===true||u.cost==null||!Number.isSafeInteger(u.boughtAmount)||u.boughtAmount<0||typeof u.config?.effect!=='function'||rs?.value==null||P.cel?.remnants==null||P.remnantsGain==null||P.realityShardGainPerSecond==null||P.nextRealityShardGain==null)return null;
@@ -584,7 +586,7 @@ function lateShardForecast(w,p){
  if(buys===0||balance.gte(cost.times(100)))return null;
  const mult=D(u.config.effect(u.boughtAmount+buys)).div(u.config.effect(u.boughtAmount));
  if(!mult.isFinite()||!mult.gt(1))return null;
- return {mode:'research_only',remnants:String(old),gain:String(gain),nextRemnants:String(old.plus(gain)),rate:String(rate),nextRate:String(next),firstCost:String(cost),projectedFiveGameSeconds:String(funds),projectedPurchases:buys,projectedPreCapMultiplier:String(mult),rewardRecoveryVerified:false};
+ return {mode:'research_only',stage,phase,remnants:String(old),gain:String(gain),nextRemnants:String(old.plus(gain)),rate:String(rate),nextRate:String(next),firstCost:String(cost),projectedFiveGameSeconds:String(funds),projectedPurchases:buys,projectedPreCapMultiplier:String(mult),rewardRecoveryVerified:false};
 }
 function postBEUSecond(w,p,now,target){
  const u=w.BreakEternityUpgrade?.[target.key], gate=w.DC?.E9E15;
@@ -4213,6 +4215,7 @@ function run(){if(busy||!integrated.step1||!integrated.step2)return;busy=true;tr
         panel('스텝 2 · 은하 생성기 현실 파편 가속');
         return true;
     }
+    let earlyShardForecastCycle=null;
     function phase5Tick() {
         const {G,U,R,phase,total}=stage('은하 생성기 상태',generatorState);
         perf2.mark('generator_phase_'+phase);
@@ -4232,6 +4235,8 @@ function run(){if(busy||!integrated.step1||!integrated.step2)return;busy=true;tr
             if(stage('균열 희생 '+(phase+1),()=>generatorSacrifice(G,R))) panel('스텝 2 · 균열 희생 '+(phase+1)+'/'+total);
             return;
         }
+        // Observe the pre-reward opportunity without changing the existing reset policy.
+        if(earlyShardForecastCycle!==cycle){const forecast=lateShardForecast(w,w.player,'early');if(forecast){earlyShardForecastCycle=cycle;record('generator_early_shard_forecast',forecast);}}
         if(stage('현실 파편 가속 검토',()=>supplementalRSAllowed(w,w.player)&&tryGeneratorArmageddon(G,U,phase,total))) return;
         if(Date.now()-lastBuy>=BUY_GAP) {
             lastBuy=Date.now();
