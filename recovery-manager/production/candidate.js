@@ -646,7 +646,7 @@ function startLateShardRecovery(w,p,now,target,forecast){
  1800000-(now-post.at)<900000||!D(p.antimatter).gte('ee24')||!supplementalSafe(w,p)||!supplementalRSAllowed(w,p)||
  w.isEndgameAvailable?.()!==true||typeof w.Pelle?.armageddon!=='function'||w.GameSaveSerializer==null||
  w.Pelle.canArmageddon!==true||w.BreakEternityUpgrade?.[target.key]?.canBeBought!==false||!secondMatches(w,p,post.secondChain.expected))return false;
- const snap=shardRetention(w,p);if(!snap)return false;
+ const snap=shardRetention(w,p);if(!snap||!D(w.Pelle.cel.remnants).eq(forecast.remnants)||!D(w.Pelle.cel.remnants).plus(w.Pelle.remnantsGain).eq(forecast.nextRemnants)||!D(w.Pelle.nextRealityShardGain).eq(forecast.nextRate))return false;
  const S=w.GameSaveSerializer;
  if(typeof S.serialize!=='function'||typeof S.deserialize!=='function')return false;
  const raw=S.serialize(p),decoded=S.deserialize(raw);
@@ -665,13 +665,17 @@ function startLateShardRecovery(w,p,now,target,forecast){
  return true;
 }
 function shardRecoveryState(w,p,now){
- let j=readShardJournal();if(!j||j.status==='complete')return null;
+ let j=readShardJournal();if(!j)return null;
+ if(j.status==='complete'){
+   const v=secondLevels(p);if(!v||j.beu.some((n,i)=>v[i]<n)||!shardPreserved(w,p,{...j,beu:v})||w.GalaxyGeneratorUpgrades?.RSMult?.boughtAmount<j.rsLevel+j.minBuys)throw Error('완료된 현실 파편 복구 기록과 세이브 불일치');
+   return null;
+ }
  // A pending intent is never executed again. Reconcile only a matching post-reset state.
  if(!shardPreserved(w,p,j)||w.isEndgameAvailable?.()!==true||!supplementalSafe(w,p))throw Error('아마겟돈 복구 상태 확인 필요 · 자동 재호출 차단');
  if(j.status==='pending'){j.status='recovering';writeShardJournal(j);record('post_beu_shard_reset_reconciled',{target:j.target});}
  const gate=w.DC?.E9E15,C=w.Currency,u=w.GalaxyGeneratorUpgrades?.RSMult;
  const reward=gate!=null&&am().gte(gate)&&D(p.antimatter).gte(gate);
- if(reward&&u?.boughtAmount>=j.rsLevel+j.minBuys&&D(C.infinityPoints.value).gte('1e100')&&D(C.eternityPoints.value).gte('1e100')&&D(C.dilatedTime.value).gte('1e100')){
+ if(now>=j.at&&reward&&u?.boughtAmount>=j.rsLevel+j.minBuys&&D(C.infinityPoints.value).gte('1e100')&&D(C.eternityPoints.value).gte('1e100')&&D(C.dilatedTime.value).gte('1e100')){
    j.status='complete';writeShardJournal(j);record('post_beu_shard_recovered',{target:j.target,elapsedMs:now-j.at,AM:String(am()),IP:String(C.infinityPoints.value),EP:String(C.eternityPoints.value),RS:String(C.realityShards.value),RSMult:u.boughtAmount,remnants:String(w.Pelle.cel.remnants)});
    // Clear stale pre-reset slope on the next post tick (including reload).
    return {done:true};
@@ -4310,7 +4314,8 @@ function run(){if(busy||!integrated.step1||!integrated.step2)return;busy=true;tr
         return true;
     }
     let earlyShardForecastCycle=null;
-    function phase5Tick(shardRecovery=false) {
+    function phase5Tick() {
+        const shardRecovery=arguments[0]===true;
         const {G,U,R,phase,total}=stage('은하 생성기 상태',generatorState);
         perf2.mark('generator_phase_'+phase);
         perf2.diagnostic('GG_'+phase,()=>({generated:String(G.generatedGalaxies),balance:String(G.galaxies),cap:String(G.generationCap),rate:String(G.gainPerSecond),sacrifice:G.sacrificeActive,AM:String(w.player.antimatter),TP:String(w.player.dilation?.tachyonParticles),EP:String(w.player.eternityPoints)}));
