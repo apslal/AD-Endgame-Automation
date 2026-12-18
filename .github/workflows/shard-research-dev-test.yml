@@ -17,13 +17,13 @@ jobs:
           ref: 95aaca3d9df200171b05599027c0b90730a258c1
           path: regression-source
           persist-credentials: false
-      - run: cp regression-source/recovery-manager/production/beu*.test.cjs recovery-manager/production/
+      - run: cp -n regression-source/recovery-manager/production/beu*.test.cjs recovery-manager/production/
       - uses: actions/checkout@v4
         with:
           ref: fb9e2e67e3607fd48317ec11c98bd869539d096a
           path: growth-regression
           persist-credentials: false
-      - run: cp growth-regression/recovery-manager/production/{supplemental-growth,growth-trace-native}.test.cjs recovery-manager/production/
+      - run: cp -n growth-regression/recovery-manager/production/{supplemental-growth,growth-trace-native}.test.cjs recovery-manager/production/
       - run: node --check recovery-manager/production/candidate.js
       - run: node --test recovery-manager/production/generator-armageddon.test.cjs recovery-manager/production/beu16.test.cjs recovery-manager/production/beu-power.test.cjs recovery-manager/production/beu-ep.test.cjs recovery-manager/production/beu-rg.test.cjs
         env:
