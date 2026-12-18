@@ -78,7 +78,7 @@ function preTick(){const p=game.player,now=Date.now();if(!pre){const saved=loadG
  if(preElapsed(now)>=CFG.maxPreMs){endPre('time_limit');return;}if(now-pre.last<CFG.checkMs)return;pre.last=now;
  const r=researchCycle(),current=logLinear(am());if(current!=null&&(r.peakPreLog==null||current>r.peakPreLog)){r.peakPreLog=current;r.peakPreAM=String(am());}
  const available=beuOptions(),ordered=chainTarget(p);const options=ordered?available.filter(x=>x.k===ordered.key):available;const next=options.find(x=>x.u.canBeBought===true);
- if(next){if(purchase(next.u,'BEU',next.k)){pre.base=logLinear(am());pre.baseAt=now;pre.evalAt=now;pre.flat=0;pre.eta=null;pre.target=null;pre.lastObserved=pre.base;}return;}
+ if(next){const before=ordered?chainLevels(p):null;if(ordered&&(!chainMatches(game,p,before)||next.u.boughtAmount!==ordered.before||!D(next.u.cost).eq(D(ordered.cost))))throw Error('연속 목표 일반 현실 구매 전 확인 실패');if(purchase(next.u,'BEU',next.k)){if(ordered){before[ordered.slot]=ordered.level;if(!chainMatches(game,p,before))throw Error('연속 목표 일반 현실 구매 후 보존 실패');}pre.base=logLinear(am());pre.baseAt=now;pre.evalAt=now;pre.flat=0;pre.eta=null;pre.target=null;pre.lastObserved=pre.base;}return;}
  if(!options.length){if(packBuy(false))return;endPre('no_supported_BEU_target');return;}
  holdPre();if(!pre.prepared){pre.prepared=true;const n=fillAMSlots();decisionPre('AM_strategy_observe',{addedGlyphs:n,glyphs:researchSnapshot(false)?.glyphs,dilation:p.dilation?.active});pre.base=logLinear(am());pre.baseAt=now;pre.evalAt=now;pre.lastObserved=pre.base;}
  if(!game.Laitela?.continuumActive&&typeof game.maxAll==='function')game.maxAll();
@@ -383,13 +383,14 @@ function chainCheckpoint(w,p){
  }
  const c=post.chain;
  if(!c||!Array.isArray(c.expected)||c.expected.length!==6||!Number.isSafeInteger(c.acquired)||c.acquired<0||c.acquired>3)throw Error('연속 목표 기록 손상');
+ if(c.trend!=null&&(![0,8,9].includes(c.trend.id)||!Number.isFinite(c.trend.at)||!Number.isFinite(c.trend.base)||!Number.isFinite(c.trend.last)||!Number.isSafeInteger(c.trend.flat)||c.trend.flat<0||c.trend.at<post.at))throw Error('연속 목표 성장 기록 손상');
  if(c.pending!=null){
    const q=c.pending,old=c.expected,after=old.slice();
    if(![0,4,5].includes(q.slot)||!Number.isSafeInteger(q.level)||q.level!==old[q.slot]+1||q.level!==(q.slot===0?2:1))throw Error('연속 목표 구매 예약 기록 손상');
    const first=old[4]<1?4:old[5]<1?5:old[0]<2?0:-1;
    if(first!==q.slot)throw Error('연속 목표 구매 순서 기록 불일치');
    after[q.slot]=q.level;
-   if(chainMatches(w,p,after)){c.expected=after;c.acquired++;c.trend=null;record('post_beu_chain_reconciled',{slot:q.slot,level:q.level});}
+   if(chainMatches(w,p,after)){if(c.acquired>=3)throw Error('연속 목표 구매 횟수 기록 손상');c.expected=after;c.acquired++;c.trend=null;record('post_beu_chain_reconciled',{slot:q.slot,level:q.level});}
    else if(!chainMatches(w,p,old))throw Error('연속 목표 구매 복구 상태 불일치');
    c.pending=null;
    if(!saveGrowth('post',post))throw Error('연속 목표 복구 기록 저장 실패');
