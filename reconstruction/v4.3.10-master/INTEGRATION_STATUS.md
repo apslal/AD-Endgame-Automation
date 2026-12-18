@@ -8,6 +8,7 @@ Status: INTEGRATED ON RECONSTRUCTION BRANCH ONLY. NOT DEPLOYED.
 - Send a full backup payload and wait for the existing telemetry response.
 - Require both `saveWritten === true` and `performanceWritten === true`, with no `saveError`.
 - Reject on bridge unavailable, native save failure, remote failure, missing save/performance acknowledgement, or timeout.
+- Drop an uncertain `before_reset` queue item after failure/timeout so the old reset request is not automatically resent; the pending journal remains fail-closed.
 - Recheck player object, cycle, endgame count, antimatter, CP/DP balances, reward history, pause/error state, Doom state, and reset availability after the acknowledgement and immediately before calling the existing reset API.
 - Keep the pending reset journal before backup begins. If the acknowledgement is missing or uncertain, the reset is not invoked and the pending journal remains for fail-closed recovery.
 
@@ -27,6 +28,7 @@ Status: INTEGRATED ON RECONSTRUCTION BRANCH ONLY. NOT DEPLOYED.
 
 ## Not verified
 - No real browser/game runtime test was run.
+- The six isolated acknowledgement tests were rerun after the no-auto-retry change and passed.
 - No live PC bridge round-trip or real Drive write was performed.
 - Cross-tab / cross-process duplicate execution has not been tested.
 - The bridge receiver implementation was not independently fetched in this task; its runtime ACK semantics still need an integration test.
