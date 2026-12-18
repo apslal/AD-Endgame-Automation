@@ -2,43 +2,32 @@
 
 Date: 2026-12-18
 
-## Actual production receiver source obtained
-User supplied a sanitized copy of the PC's scheduled-task working-directory file:
-`AD_Production_Bridge.redacted.py`.
-The source explicitly binds to `127.0.0.1:17844`, accepts `before_reset`, and identifies itself on health as service `AD Drive Bridge`, protocol `4.3`, receiver `v2`, performance policy `4.3.x`.
-The health response does not contain a `mode: production-active` field. Whether the separate Watchdog expects such a field is NOT established because `watchdog.py` and `health_server.py` have not yet been inspected.
+## Correction: scheduled watchdog is preactivation, not the active writer
+The three user-supplied runtime files have now been inspected.
+- `watchdog.py` is explicitly a preactivation supervisor. It refuses to run if `production-active.json` exists and launches `health_server.py`, not `production_runtime.py`.
+- `health_server.py` explicitly serves authenticated health only; every POST returns HTTP 503 with `Production not activated; no backup writes permitted`. Its health mode is `preactivation-health-only`.
+- `production_runtime.py` is a separate activation-gated runtime. It requires a valid `production-active.json` binding, matching configured root/token hash, and the installed bridge file SHA to equal `BRIDGE_SHA`. Its health endpoint reports `mode: production-active`; only this active runtime's handler delegates POST to the telemetry receiver after revalidating the binding and root.
+- The active supervisor and preactivation watchdog use different lock/log files and different startup paths.
 
-## Contract comparison with reconstructed candidate
-- Receiver accepts POST `/telemetry`; authenticated request details are redacted and were not independently exercised.
-- Payload requires `schema: 1`, `version: '4.3'`, a known event, and object status.
-- Allowed events include `before_reset`.
-- Save format is checked against the Antimatter Dimensions wrapper, decompressed and parsed; saved endgame count must match `status.endgames`.
-- Performance format must be `AD integrated performance v4`; version regex accepts `4.3` and `4.3.x`, including candidate `4.3.10`.
-- Response includes `ok`, `saveWritten`, `performanceWritten`, and `saveError`.
-- For `before_reset`, a valid save is written to the dedicated before-reset path and latest-save path; performance and monitoring files are also written before the positive response.
-- Candidate uses matching schema/event/performance format and blocks reset unless both save and performance acknowledgements are positive.
+This means the earlier conclusion that the uploaded scheduled-task receiver was already the active 17844 writer was incorrect. The files show a two-phase activation design. The task named `AD-Endgame-ProductionBridge-Watchdog` is described in the supplied Task Scheduler screenshot as preactivation health-only; the supplied `watchdog.py` implementation matches that description. Whether a separate active supervisor task/process is currently installed or running is not established yet.
 
-## Isolated tests against the actual uploaded receiver functions
-8/8 passed in temporary directories, without touching the user's production folder:
-1. Valid before_reset payload yields positive save/performance acknowledgement and writes expected files.
-2. Endgame-count mismatch is not acknowledged as saved.
-3. Missing performance is reflected as `performanceWritten=false`.
-4. Invalid performance schema is rejected.
-5. Unknown event is rejected.
-6. Malformed save is not acknowledged as saved.
-7. Oversized status is rejected.
-8. Heartbeat does not create the before-reset-specific file.
+## Static and isolated checks performed
+- Python AST parse: `health_server.py`, `production_runtime.py`, `watchdog.py` all pass.
+- Imported the actual `health_server.handler_factory` with a stub base handler: authenticated GET /health returned mode `preactivation-health-only`; POST /telemetry returned 503 and explicitly denied backup writes.
+- Exercised the actual `watchdog.decide` function in six cases: keep own healthy child, tolerate fewer than three misses, restart own child after three misses, accept external healthy service, start only when port free, and report port conflict. All six passed.
+- Static inspection confirms the preactivation watchdog starts `health_server.py` and does not invoke Chrome control.
+- Static inspection confirms production runtime validates the activation marker, root/token binding, and bridge SHA before serving; it reports `production-active` only in that gated path.
 
-## Remaining limitations
-- The uploaded file was sanitized by replacing entire lines containing sensitive keywords. Authentication, CORS/OPTIONS, request authorization and activation-gate implementation lines are therefore unavailable for source review.
-- The health response's lack of a `mode` field is confirmed, but a Watchdog compatibility mismatch is NOT confirmed until its source is inspected.
-- `watchdog.py`, `health_server.py`, and `production_runtime.py` were not found in available Project/Library/Drive sources.
-- No live request was sent to the user's port 17844. No real Drive write or browser/game runtime test was performed.
-- Atomic replacement flushes the temporary file and calls `os.replace`; parent-directory fsync semantics were not established.
-- Cross-tab / cross-process duplicate reset behavior remains untested.
+## Candidate compatibility
+The reconstructed v4.3.10 candidate's payload schema/event/performance format matches the receiver contract at a static level. The candidate requires positive `saveWritten` and `performanceWritten` acknowledgements before reset.
+However, this does not establish that the user's current port 17844 is running the active writer. If the scheduled preactivation watchdog owns the port, telemetry POSTs are intentionally rejected with 503.
+
+## Remaining verification
+- `common.py` is required to verify the precise `health()`, `config()`, and port-probe behavior shared by both phases.
+- The exact scheduled task action must be read safely to confirm which script is invoked; task name/description alone is not enough.
+- Check whether a separate production-active supervisor is installed/running and whether the activation marker exists, without reading or exposing tokens.
+- No live POST, Drive write, production activation, scheduled-task edit, or game save change was performed.
+- Do not activate production or create/change `production-active.json` without explicit approval and a verified rollback plan.
 
 ## Decision
-- Keep candidate on `reconstruction/v4.3.10-master`; do not deploy yet.
-- Next inspect the three local runtime files above, then perform an explicitly isolated bridge round-trip only if a separate non-production receiver/config is available.
-- Do not request or copy tokens, signing keys, private keys, or connection secrets.
-- No production receiver, game save, Chrome profile, deployment branch, or scheduled task was modified.
+Keep the reconstructed candidate on `reconstruction/v4.3.10-master`. Do not deploy or trigger a real reset until the active-vs-preactivation runtime is conclusively identified and a non-destructive end-to-end acknowledgement test is available.
