@@ -60,7 +60,7 @@ function observeResearch(force=false){try{if(!game.player||!cycle)return;const n
 function decisionPre(reason,extra={}){const r=researchCycle(),x={at:new Date().toISOString(),reason,elapsedMs:pre?Math.max(0,Date.now()-pre.at):null,...extra};bounded(r.decisions,x,40);research.aggregate[reason]=(research.aggregate[reason]||0)+1;record('pre_decision',x);saveResearch(true);}
 function preElapsed(now=Date.now()){return !pre?0:now<pre.at?CFG.maxPreMs:now-pre.at;}
 function endPre(reason){releasePre();pre.done=true;pre.reason=reason;saveGrowth('pre',pre);integrated.preReady=true;lastGrowth='';decisionPre(reason,{AM:String(am()),peakAM:researchCycle().peakPreAM});observeResearch(true);}
-function targetLabel(k){const ids=[11,12,14,15,21,22,23,24,25,31,32,33,34];return 'BEU'+(ids[BEU_KEYS.indexOf(k)]??'?');}
+function targetLabel(k){const ids=[11,12,14,15,16,22,23,24,25,31,32,33,34];return 'BEU'+(ids[BEU_KEYS.indexOf(k)]??'?');}
 // Use both log10 and log10(log10) trends. Estimate only after a full observation window;
 // reject nonpositive trends and use the slower positive estimate where both are available.
 function logLinear(v){try{const x=D(v).log10();const n=D(x).toNumber();return Number.isFinite(n)&&n>0?n:null;}catch(e){return null;}}
@@ -135,7 +135,54 @@ function postBEU15(w,p,now){
  if(Object.keys(counts).length)record('post_beu15_generator',{counts,elapsedMs:now-post.at});
  return 'pursuing';
 }
-function postGrowth(w,log){const p=w.player;if(!safeNormal(p)||!w.Pelle?.isDoomed)return false;if(!post){const saved=loadGrowth('post');post={at:saved?.at??Date.now(),last:0,done:saved?.done===true,baseAt:Date.now(),base:logAM(am())};saveGrowth('post',post);}if(post.done)return false;const now=Date.now();if(now-post.at>=CFG.maxPostMs){post.done=true;saveGrowth('post',post);record('post_growth_end',{reason:'time_limit'});return false;}if(now-post.last<CFG.checkMs)return true;post.last=now;
+// First BEU16 goal, isolated from the existing BEU15 and reward paths.
+function postBEU16(w,p,now){
+ const u=w.BreakEternityUpgrade?.galaxyScaleDelay, gate=w.DC?.E9E15;
+ if(!u||u.boughtAmount!==0||p.breakEternityRebuyables?.[4]!==1)return 'fallback';
+ if(p!==ref||key(p)!==cycle||!safeNormal(p)||w.Pelle?.isDoomed!==true||p.break2!==true||
+ p.dilation?.active!==true||p.challenge?.normal?.current||p.challenge?.infinity?.current||p.challenge?.eternity?.current||
+ w.AutomatorBackend?.isOn!==false||w.Autobuyer?.endgame?.isActive===true||
+ p.endgame?.respec===true||p.celestials?.teresa?.disCharge===true||p.endgame?.overcharge?.discharge?.infinite===true||
+ !['Teresa','Effarig','Enslaved','V','Ra','Laitela'].every(k=>w[k]?.isRunning===false))return 'fallback';
+ if(gate==null||u.isRebuyable!==true||typeof u.purchase!=='function'||u.cost==null||
+ !D(u.cost).eq(D('ee20'))||!D(u.cost).gt(gate)||!am().gte(gate)||!D(p.antimatter).gte(gate))return 'fallback';
+ if(u.canBeBought===true&&am().gte(u.cost)){
+   if(!saveGrowth('post',post))throw Error('BEU16 구매 전 기록 저장 실패');
+   const before=am(),ok=u.purchase();
+   if(ok!==true||u.boughtAmount!==1||p.breakEternityRebuyables?.[5]!==1||!am().eq(before)||!D(p.antimatter).gte(gate))throw Error('BEU16 구매 검증 실패 · 자동 재시도 차단');
+   record('post_beu16_acquired',{level:1,AM:String(am()),elapsedMs:now-post.at});
+   return 'acquired';
+ }
+ const G=w.GalaxyGenerator;
+ if(w.Pelle.hasGalaxyGenerator!==true||G?.isCapped!==false||G.sacrificeActive!==false||p.celestials?.pelle?.galaxyGenerator?.phase!==5||!w.GalaxyGeneratorUpgrades)return 'fallback';
+ const curr=logLinear(am()),goal=logLinear(u.cost);
+ if(curr==null||goal==null||!Number.isFinite(now-post.at)||now<post.at)return 'fallback';
+ const t=post.beu16??(post.beu16={at:now,base:curr,last:curr,flat:0});
+ if(now-post.at>=1800000)return 'fallback';
+ if(now-t.at>=30000){
+   const eta=estimateGrowth(t.base,curr,goal,now-t.at);
+   t.flat=curr<=t.last? t.flat+1:0;
+   record('post_beu16_growth',{AM:String(am()),etaMs:eta,flat:t.flat});
+   t.at=now;t.base=curr;t.last=curr;
+   if(t.flat>=3||eta!==null&&eta>1800000-(now-post.at))return 'fallback';
+ }
+ if(!saveGrowth('post',post))throw Error('BEU16 성장 기록 저장 실패');
+ const counts={};
+ for(const k of POST_BEU15_KEYS){
+   const x=w.GalaxyGeneratorUpgrades[k];
+   if(!x||typeof x.purchase!=='function'||x.isAvailableForPurchase===false||x.isCapped===true)continue;
+   for(let j=0;j<12&&x.canBeBought===true&&u.canBeBought!==true;j++){
+     const before=x.boughtAmount,cost=x.cost,funds=x.currency?.value;
+     if(!Number.isSafeInteger(before)||before<0||cost==null||funds==null||!D(cost).gt(0)||!D(funds).gte(cost))break;
+     if(k==='antimatterMult'&&!am().sub(cost).gte(gate))break;
+     if(x.purchase(false)!==true||x.boughtAmount!==before+1||!am().gte(gate)||!D(p.antimatter).gte(gate))throw Error('BEU16 은하 생성기 구매 검증 실패: '+k);
+     counts[k]=(counts[k]||0)+1;
+   }
+ }
+ if(Object.keys(counts).length)record('post_beu16_generator',{counts});
+ return 'pursuing';
+}
+function postGrowth(w,log){const p=w.player;if(!safeNormal(p)||!w.Pelle?.isDoomed)return false;if(!post){const saved=loadGrowth('post');post={at:saved?.at??Date.now(),last:0,done:saved?.done===true,baseAt:Date.now(),base:logAM(am())};saveGrowth('post',post);}if(post.done)return false;const now=Date.now();if(now-post.last>=CFG.checkMs){const goal=postBEU16(w,p,now);if(goal==='pursuing'||goal==='acquired'){post.last=now;post.baseRate=null;post.baseAt=now;return true;}}else if(post.beu16)return true;if(now-post.at>=CFG.maxPostMs){post.done=true;saveGrowth('post',post);record('post_growth_end',{reason:'time_limit'});return false;}if(now-post.last<CFG.checkMs)return true;post.last=now;
  const beu15=postBEU15(w,p,now);
  if(beu15==='pursuing')return true;
  if(beu15==='finish'){
@@ -214,7 +261,7 @@ const PANEL_PREF='AD-Integrated-v41-panel';let panelPref={collapsed:false,detail
 function storePanel(){try{localStorage.setItem(PANEL_PREF,JSON.stringify(panelPref));}catch(e){}}
 function fmtSecs(ms){if(!Number.isFinite(ms))return '계산 중';const sec=Math.max(0,Math.ceil(ms/1000));return Math.floor(sec/60)+'분 '+sec%60+'초';}
 function ui(){let el=document.getElementById('ad-integrated-control');if(!el){el=document.createElement('div');el.id='ad-integrated-control';el.style.cssText='position:fixed;right:16px;bottom:16px;z-index:2147483647;background:#202630;color:#e6edf3;padding:10px;border:1px solid #58a6ff;border-radius:8px;font:600 12px/1.5 sans-serif;width:310px;max-width:90vw;box-sizing:border-box;overflow-wrap:anywhere;';
- const head=document.createElement('div');head.id='ad41-head';head.style.cssText='display:flex;justify-content:space-between;cursor:move;touch-action:none;user-select:none;';const title=document.createElement('span');title.textContent='AD Endgame v4.3.11';head.appendChild(title);const collapse=document.createElement('button');collapse.id='ad41-collapse';collapse.type='button';collapse.addEventListener('click',()=>{panelPref.collapsed=!panelPref.collapsed;storePanel();ui();});head.appendChild(collapse);el.appendChild(head);
+ const head=document.createElement('div');head.id='ad41-head';head.style.cssText='display:flex;justify-content:space-between;cursor:move;touch-action:none;user-select:none;';const title=document.createElement('span');title.textContent='AD Endgame v4.3.12';head.appendChild(title);const collapse=document.createElement('button');collapse.id='ad41-collapse';collapse.type='button';collapse.addEventListener('click',()=>{panelPref.collapsed=!panelPref.collapsed;storePanel();ui();});head.appendChild(collapse);el.appendChild(head);
  const txt=document.createElement('div');txt.id='ad-integrated-status';txt.style.whiteSpace='pre-line';el.appendChild(txt);
  const body=document.createElement('div');body.id='ad41-body';el.appendChild(body);const more=document.createElement('button');more.id='ad41-more';more.type='button';more.addEventListener('click',()=>{panelPref.detail=!panelPref.detail;storePanel();ui();});body.appendChild(more);const detail=document.createElement('div');detail.id='ad41-detail';detail.style.cssText='white-space:pre-wrap;font-weight:400;max-height:210px;overflow:auto;margin:4px 0;';body.appendChild(detail);
  const controls=document.createElement('div');controls.style.cssText='display:flex;gap:5px;flex-wrap:wrap;margin-top:6px;';body.appendChild(controls);
@@ -3775,7 +3822,7 @@ function run(){if(busy||!integrated.step1||!integrated.step2)return;busy=true;tr
 
 // Independent recovery health signal. This reports runtime readiness, not game-strategy correctness.
 const AD_RECOVERY_HEALTH_KEY='__AD_RECOVERY_HEALTH_V1__';
-const AD_RECOVERY_SCRIPT_VERSION='4.3.11';
+const AD_RECOVERY_SCRIPT_VERSION='4.3.12';
 const AD_RECOVERY_TRIAL_HOLD=(()=>{try{return sessionStorage.getItem('AD_RECOVERY_TRIAL_HOLD')==='1';}catch(e){return false;}})();
 const adRecoveryStartedAt=Date.now();
 let adRecoveryReadySamples=0;
