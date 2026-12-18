@@ -533,6 +533,156 @@ function supplementalPostGrowth(w,p){
  if(Object.keys(counts).length)record('post_growth_supplemental',{counts,AM:String(am()),RS:rs?.value==null?null:String(rs.value),tesseracts:w.Tesseracts?.bought??null});
  return counts;
 }
+// Observe genuine net galaxy growth in wall-clock time. Do not infer AM recovery from DT/RS growth alone.
+function secondGeneratorSample(w,now){
+ const G=w.GalaxyGenerator;
+ if(!Number.isFinite(now)||G?.isCapped!==false||G.sacrificeActive!==false||G.generatedGalaxies==null||G.spentGalaxies==null||G.galaxies==null)return null;
+ const gen=D(G.generatedGalaxies),spent=D(G.spentGalaxies),balance=D(G.galaxies);
+ if(!gen.isFinite()||!spent.isFinite()||!balance.isFinite()||gen.lt(0)||spent.lt(0)||balance.lt(0)||!gen.sub(spent).eq(balance))return null;
+ return {at:now,generated:String(gen),spent:String(spent),balance:String(balance)};
+}
+function secondGeneratorWait(w,old,current,remaining){
+ if(!old||!current||!Number.isFinite(remaining)||remaining<=0||!Number.isFinite(old.at)||!Number.isFinite(current.at)||current.at-old.at<25000||current.at-old.at>120000||
+ !['generated','spent','balance'].every(k=>typeof old[k]==='string'&&old[k].length<=100))return null;
+ const G=w.GalaxyGenerator,C=w.Currency?.galaxyGeneratorGalaxies;
+ if(!C||C.value==null||!D(C.value).eq(current.balance)||G.gainPerSecond==null||!D(G.gainPerSecond).gt(0))return null;
+ const prev=D(old.generated),prevSpent=D(old.spent),prevBalance=D(old.balance),gen=D(current.generated),balance=D(current.balance);
+ if(!prev.isFinite()||!prevSpent.isFinite()||!prevBalance.isFinite()||prev.lt(0)||prevSpent.lt(0)||prevBalance.lt(0)||!prev.sub(prevSpent).eq(prevBalance)||!D(current.spent).eq(prevSpent)||!gen.gt(prev)||!balance.gt(prevBalance))return null;
+ const rate=balance.sub(prevBalance).div((current.at-old.at)/1000);
+ if(!rate.isFinite()||!rate.gt(0))return null;
+ let best=null;
+ for(const k of ['additive','multiplicative']){
+   const u=w.GalaxyGeneratorUpgrades?.[k];
+   if(!u||u.currency!==C||u.isAvailableForPurchase===false||u.isCapped===true||u.canBeBought!==false||u.cost==null||!Number.isSafeInteger(u.boughtAmount)||u.boughtAmount<0)continue;
+   const cost=D(u.cost);
+   if(!cost.isFinite()||!cost.gt(balance))continue;
+   // Bound the decision by the observed *real-time* rate with a 4x slowdown allowance and 30s safety margin.
+   const estimateMs=cost.sub(balance).div(rate).toNumber()*4000+30000;
+   if(!Number.isFinite(estimateMs)||estimateMs>remaining)continue;
+   if(best==null||estimateMs<best.estimateMs)best={key:k,level:u.boughtAmount,cost:String(cost),balance:String(balance),rate:String(rate),estimateMs,remainingMs:remaining};
+ }
+ return best;
+}
+// Read-only late Armageddon research. Never call armageddon from this planner.
+function lateShardForecast(w,p,stage='late'){
+ const phase=p.celestials?.pelle?.galaxyGenerator?.phase;
+ const validPhase=stage==='late'?phase===5:stage==='early'&&Number.isSafeInteger(phase)&&phase>=2&&phase<5&&typeof w.isEndgameAvailable==='function'&&w.isEndgameAvailable()===false;
+ if(!validPhase||!supplementalSafe(w,p)||!supplementalRSAllowed(w,p)||w.GalaxyGenerator?.isCapped!==false||w.Pelle?.canArmageddon!==true)return null;
+ const P=w.Pelle,U=w.PelleUpgrade,rs=w.Currency?.realityShards,u=w.GalaxyGeneratorUpgrades?.RSMult;
+ if(!['timeStudiesNoReset','keepEternityChallenges','dilationUpgradesNoReset','tachyonParticlesNoReset'].every(k=>U?.[k]?.canBeApplied===true))return null;
+ if(!u||u.currency!==rs||u.isAvailableForPurchase===false||u.isCapped===true||u.cost==null||!Number.isSafeInteger(u.boughtAmount)||u.boughtAmount<0||typeof u.config?.effect!=='function'||rs?.value==null||P.cel?.remnants==null||P.remnantsGain==null||P.realityShardGainPerSecond==null||P.nextRealityShardGain==null)return null;
+ const old=D(P.cel.remnants),gain=D(P.remnantsGain),rate=D(P.realityShardGainPerSecond),next=D(P.nextRealityShardGain),cost=D(u.cost),balance=D(rs.value);
+ if(![old,gain,rate,next,cost,balance].every(x=>x.isFinite())||!old.gt(0)||!gain.gt(0)||!rate.gt(0)||!cost.gt(0)||balance.lt(0)||!next.gte(rate.times(1e6)))return null;
+ const a=w.EndgameUpgrade(6),b=w.EndgameUpgrade(14);
+ const funds=next.times(5);
+ if(a.isBought!==true&&a.isAvailableForPurchase!==true&&funds.gte('1e279'))return null;
+ if(b.isBought!==true&&b.isAvailableForPurchase!==true&&D(w.GalaxyGenerator.galaxies).gte('1e39'))return null;
+ let available=funds,buys=0;
+ for(;buys<8;buys++){
+   const price=cost.times(D('1e'+(10*buys)));
+   if(!available.gte(price.times(100)))break;
+   available=available.sub(price);
+ }
+ if(buys===0||balance.gte(cost.times(100)))return null;
+ const mult=D(u.config.effect(u.boughtAmount+buys)).div(u.config.effect(u.boughtAmount));
+ if(!mult.isFinite()||!mult.gt(1))return null;
+ return {mode:'research_only',stage,phase,remnants:String(old),gain:String(gain),nextRemnants:String(old.plus(gain)),rate:String(rate),nextRate:String(next),firstCost:String(cost),projectedFiveGameSeconds:String(funds),projectedPurchases:buys,projectedPreCapMultiplier:String(mult),rewardRecoveryVerified:false};
+}
+// One late shard reset per cycle, with an independent durable pre-reset backup and recovery journal.
+function shardJournalKey(){return 'AD-Integrated-v4-shard-journal';}
+function shardBackupKey(){return 'AD-Integrated-v4-shard-backup';}
+function readShardJournal(){
+ const raw=localStorage.getItem(shardJournalKey());if(raw==null)return null;
+ const j=JSON.parse(raw);
+ if(!j||typeof j.cycle!=='string'||!['pending','recovering','complete'].includes(j.status))throw Error('현실 파편 복구 기록 손상');
+ if(j.cycle!==cycle)return null;
+ if(!Number.isFinite(j.at)||!Number.isFinite(j.deadline)||j.deadline<=j.at||j.deadline-j.at>600000||
+ !Array.isArray(j.beu)||j.beu.length!==10||!secondLevels({breakEternityRebuyables:j.beu})||
+ !Array.isArray(j.masteries)||!j.masteries.every(Number.isSafeInteger)||!Number.isSafeInteger(j.rsLevel)||j.rsLevel<0||
+ !Number.isSafeInteger(j.minBuys)||j.minBuys<1||j.minBuys>8||
+ !Number.isSafeInteger(j.tesseracts)||j.tesseracts<0||!j.gg||!j.rifts||!j.rebuyables||!j.retention||
+ !['oldRemnants','nextRemnants','nextRate','cp','dp','tp'].every(k=>typeof j[k]==='string'&&D(j[k]).isFinite()&&D(j[k]).gte(0)))throw Error('현실 파편 복구 기록 불일치');
+ return j;
+}
+function writeShardJournal(j){
+ const raw=JSON.stringify(j);localStorage.setItem(shardJournalKey(),raw);
+ if(localStorage.getItem(shardJournalKey())!==raw)throw Error('현실 파편 복구 기록 저장 실패');
+}
+function shardRetention(w,p){
+ const c=p.celestials?.pelle,G=c?.galaxyGenerator,beu=secondLevels(p),masteries=p.endgameMasteries?.masteries,rs=w.GalaxyGeneratorUpgrades?.RSMult;
+ if(!c||!G||G.unlocked!==true||G.phase!==5||G.sacrificeActive!==false||!beu||!secondMatches(w,p,beu)||!Array.isArray(masteries)||!masteries.every(Number.isSafeInteger)||
+ !Number.isSafeInteger(p.celestials?.enslaved?.tesseracts)||p.celestials.enslaved.tesseracts<0||!Number.isSafeInteger(rs?.boughtAmount)||rs.boughtAmount<0||
+ !c.rebuyables||!c.rifts||!p.dilation?.rebuyables||!Array.isArray(p.dilation?.studies)||!p.eternityChalls||
+ p.reality?.respec===true||p.celestials?.ra?.disCharge===true||p.dilation?.tachyonParticles==null||p.endgame?.celestialPoints==null||p.endgame?.doomedParticles==null)return null;
+ const rifts={};for(const k of ['vacuum','decay','chaos','recursion','paradox']){
+   const v=c.rifts[k];if(!v||v.reducedTo!==2||v.active!==false||v.fill==null||!D(v.fill).isFinite()||D(v.fill).lt(0))return null;
+   rifts[k]={reducedTo:v.reducedTo,fill:String(v.fill)};
+ }
+ const rebuyables={};for(const k of Object.keys(c.rebuyables)){const n=c.rebuyables[k];if(!Number.isSafeInteger(n)||n<0)return null;rebuyables[k]=n;}
+ const retain=['timeStudiesNoReset','keepEternityChallenges','dilationUpgradesNoReset','tachyonParticlesNoReset'];
+ if(!retain.every(k=>w.PelleUpgrade?.[k]?.canBeApplied===true))return null;
+ return {beu:beu.slice(),masteries:masteries.slice(),tesseracts:p.celestials.enslaved.tesseracts,rsLevel:rs.boughtAmount,
+ cp:String(p.endgame.celestialPoints),dp:String(p.endgame.doomedParticles),tp:String(p.dilation.tachyonParticles),
+ gg:{generated:String(G.generatedGalaxies),spent:String(G.spentGalaxies)},rifts,rebuyables,
+ retention:{studies:p.dilation.studies.slice(),ec:{...p.eternityChalls},dilation:{...p.dilation.rebuyables}}};
+}
+function shardPreserved(w,p,j,immediate=false){
+ if(w.player!==p||p!==ref||key(p)!==cycle||!safeNormal(p)||w.Pelle?.isDoomed!==true||!secondMatches(w,p,j.beu)||
+ JSON.stringify(p.endgameMasteries?.masteries)!==JSON.stringify(j.masteries)||!D(p.endgame?.celestialPoints).eq(j.cp)||!D(p.endgame?.doomedParticles).eq(j.dp)||
+ !D(p.dilation?.tachyonParticles).gte(j.tp)||p.celestials?.enslaved?.tesseracts<j.tesseracts)return false;
+ const c=p.celestials.pelle,G=c.galaxyGenerator;
+ if(G?.unlocked!==true||G.phase!==5||G.sacrificeActive!==false||!D(G.generatedGalaxies).gte(j.gg.generated)||!D(G.spentGalaxies).gte(j.gg.spent)||
+ !D(c.remnants).gte(j.nextRemnants)||!D(w.Pelle.realityShardGainPerSecond).gte(D(j.nextRate).times(0.999999)))return false;
+ if(!['timeStudiesNoReset','keepEternityChallenges','dilationUpgradesNoReset','tachyonParticlesNoReset'].every(k=>w.PelleUpgrade?.[k]?.canBeApplied===true))return false;
+ if(!j.retention.studies.every(k=>p.dilation.studies?.includes(k))||
+ !Object.entries(j.retention.ec).every(([k,v])=>Number(p.eternityChalls?.[k])>=Number(v))||
+ !Object.entries(j.retention.dilation).every(([k,v])=>Number(p.dilation.rebuyables?.[k])>=Number(v))||
+ !Object.entries(j.rebuyables).every(([k,v])=>Number(c.rebuyables?.[k])>=v)||
+ !Object.entries(j.rifts).every(([k,v])=>c.rifts?.[k]?.reducedTo===2&&(!immediate||D(c.rifts[k].fill).eq(v.fill))))return false;
+ return true;
+}
+function startLateShardRecovery(w,p,now,target,forecast){
+ if(readShardJournal()||!forecast||forecast.projectedPurchases<8||!Number.isFinite(now-post.at)||now-post.at<0||
+ 1800000-(now-post.at)<900000||!D(p.antimatter).gte('ee24')||!supplementalSafe(w,p)||!supplementalRSAllowed(w,p)||
+ w.isEndgameAvailable?.()!==true||typeof w.Pelle?.armageddon!=='function'||w.GameSaveSerializer==null||
+ w.Pelle.canArmageddon!==true||w.BreakEternityUpgrade?.[target.key]?.canBeBought!==false||!secondMatches(w,p,post.secondChain.expected))return false;
+ const snap=shardRetention(w,p);if(!snap||!D(w.Pelle.cel.remnants).eq(forecast.remnants)||!D(w.Pelle.cel.remnants).plus(w.Pelle.remnantsGain).eq(forecast.nextRemnants)||!D(w.Pelle.nextRealityShardGain).eq(forecast.nextRate))return false;
+ const S=w.GameSaveSerializer;
+ if(typeof S.serialize!=='function'||typeof S.deserialize!=='function')return false;
+ const raw=S.serialize(p),decoded=S.deserialize(raw);
+ if(typeof raw!=='string'||!raw.startsWith('AntimatterDimensionsEndgameSavefileFormatAAB')||!raw.endsWith('EndOfSavefile')||!decoded||key(decoded)!==cycle||S.serialize(decoded)!==raw)throw Error('아마겟돈 전 백업 무결성 확인 실패');
+ localStorage.setItem(shardBackupKey(),raw);
+ if(localStorage.getItem(shardBackupKey())!==raw)throw Error('아마겟돈 전 백업 저장 실패');
+ const j={cycle,status:'pending',at:now,deadline:Math.min(now+600000,post.at+1800000),target:target.id,...snap,
+ oldRemnants:forecast.remnants,nextRemnants:forecast.nextRemnants,nextRate:forecast.nextRate,minBuys:4,
+ beforeAM:String(am()),beforeIP:String(w.Currency.infinityPoints.value),beforeEP:String(w.Currency.eternityPoints.value)};
+ if(!saveGrowth('post',post))throw Error('아마겟돈 전 목표 기록 저장 실패');
+ writeShardJournal(j);record('post_beu_shard_reset_requested',{target:target.id,forecast,beforeAM:j.beforeAM,deadline:j.deadline});
+ // Normal UI reset, no direct resource writes. Pending intent blocks a second execution even after reload.
+ w.Pelle.armageddon(true);
+ if(!shardPreserved(w,p,j,true)||w.isEndgameAvailable?.()!==true)throw Error('아마겟돈 후 보존 검증 실패 · 자동 재호출 차단');
+ j.status='recovering';writeShardJournal(j);record('post_beu_shard_reset_confirmed',{target:j.target,remnants:String(w.Pelle.cel.remnants),rate:String(w.Pelle.realityShardGainPerSecond),AM:String(am())});
+ return true;
+}
+function shardRecoveryState(w,p,now){
+ let j=readShardJournal();if(!j)return null;
+ if(j.status==='complete'){
+   const v=secondLevels(p);if(!v||j.beu.some((n,i)=>v[i]<n)||!shardPreserved(w,p,{...j,beu:v})||w.GalaxyGeneratorUpgrades?.RSMult?.boughtAmount<j.rsLevel+j.minBuys)throw Error('완료된 현실 파편 복구 기록과 세이브 불일치');
+   return null;
+ }
+ // A pending intent is never executed again. Reconcile only a matching post-reset state.
+ if(!shardPreserved(w,p,j)||w.isEndgameAvailable?.()!==true||!supplementalSafe(w,p))throw Error('아마겟돈 복구 상태 확인 필요 · 자동 재호출 차단');
+ if(j.status==='pending'){j.status='recovering';writeShardJournal(j);record('post_beu_shard_reset_reconciled',{target:j.target});}
+ const gate=w.DC?.E9E15,C=w.Currency,u=w.GalaxyGeneratorUpgrades?.RSMult;
+ const reward=gate!=null&&am().gte(gate)&&D(p.antimatter).gte(gate);
+ if(now>=j.at&&reward&&u?.boughtAmount>=j.rsLevel+j.minBuys&&D(C.infinityPoints.value).gte('1e100')&&D(C.eternityPoints.value).gte('1e100')&&D(C.dilatedTime.value).gte('1e100')){
+   j.status='complete';writeShardJournal(j);record('post_beu_shard_recovered',{target:j.target,elapsedMs:now-j.at,AM:String(am()),IP:String(C.infinityPoints.value),EP:String(C.eternityPoints.value),RS:String(C.realityShards.value),RSMult:u.boughtAmount,remnants:String(w.Pelle.cel.remnants)});
+   // Clear stale pre-reset slope on the next post tick (including reload).
+   return {done:true};
+ }
+ if(now<j.at||now>=j.deadline)throw Error('아마겟돈 보상/성장 복구 제한 초과 · 자동 초기화 차단 · 이전 세이브 보존');
+ return {done:false};
+}
 function postBEUSecond(w,p,now,target){
  const u=w.BreakEternityUpgrade?.[target.key], gate=w.DC?.E9E15;
  if(!u||u.boughtAmount!==(target.before)||p.breakEternityRebuyables?.[target.id]!== (target.before)||!Number.isSafeInteger(p.breakEternityRebuyables?.[5])||p.breakEternityRebuyables[5]<1||w.BreakEternityUpgrade?.galaxyScaleDelay?.boughtAmount!==p.breakEternityRebuyables[5])return 'fallback';
@@ -565,7 +715,9 @@ function postBEUSecond(w,p,now,target){
  const curr=logLinear(am()),goal=logLinear(u.cost);
  if(curr==null||goal==null||!Number.isFinite(now-post.at)||now<post.at)return 'fallback';
  const t=post.secondChain.trend?.id===target.id?post.secondChain.trend:(post.secondChain.trend={id:target.id,at:now,base:curr,last:curr,flat:0});
+ const sj=readShardJournal();if(sj?.status==='complete'&&t.shardRecovered!==true){t.at=now;t.base=curr;t.last=curr;t.flat=0;t.gg=secondGeneratorSample(w,now);t.shardRecovered=true;}
  if(t.stopped===true||now-post.at>=1800000)return 'fallback';
+ if(t.gg==null&&t.at===now)t.gg=secondGeneratorSample(w,now);
  if(!saveGrowth('post',post))throw Error('2회차 연속 목표 성장 기록 저장 실패');
  const counts={},currencyKeys={antimatterMult:'antimatter',IPMult:'infinityPoints',EPMult:'eternityPoints',additive:'galaxyGeneratorGalaxies',multiplicative:'galaxyGeneratorGalaxies'};
  for(const k of POST_BEU15_KEYS){
@@ -585,9 +737,9 @@ function postBEUSecond(w,p,now,target){
  if(Object.keys(counts).length){
    record('post_beu_'+(target.event)+'_generator',{counts,AM:String(am())});
    // A purchase changes the growth regime; do not extrapolate across it.
-   t.at=now;t.base=after;t.last=after;t.flat=0;
+   t.at=now;t.base=after;t.last=after;t.flat=0;t.gg=secondGeneratorSample(w,now);
  }else if(extra.tesseract||extra.RSMult){
-   t.at=now;t.base=after;t.last=after;t.flat=0;
+   t.at=now;t.base=after;t.last=after;t.flat=0;t.gg=secondGeneratorSample(w,now);
  }else if(now-t.at>=30000){
    // AM is layered: report a local log-log slope, never use extrapolation alone to terminate.
    const a=Math.log10(t.base),b=Math.log10(after),g=Math.log10(goal);
@@ -595,8 +747,15 @@ function postBEUSecond(w,p,now,target){
    const oldEta=estimateGrowth(t.base,after,goal,now-t.at);
    t.flat=after<=t.last?t.flat+1:0;
    record('post_beu_'+(target.event)+'_growth',{AM:String(am()),etaMs:eta,legacyEtaMs:oldEta,flat:t.flat,etaAdvisory:true,remainingMs:Math.max(0,1800000-(now-post.at))});
-   t.at=now;t.base=after;t.last=after;
-   if(t.flat>=3){t.stopped=true;if(!saveGrowth('post',post))throw Error('2회차 연속 목표 중단 기록 저장 실패');return 'fallback';}
+   const currentGG=secondGeneratorSample(w,now),oldGG=t.gg;
+   t.at=now;t.base=after;t.last=after;t.gg=currentGG;
+   if(t.flat>=1&&now-post.at<=900000&&!sj){const f=lateShardForecast(w,p);if(f&&startLateShardRecovery(w,p,now,target,f))return 'pursuing';}
+   if(t.flat>=3){
+     const remaining=1800000-(now-post.at),wait=secondGeneratorWait(w,oldGG,currentGG,remaining);
+     if(t.shardForecastRecorded!==true){const forecast=lateShardForecast(w,p);if(forecast){record('post_beu_second_shard_forecast',{target:target.id,...forecast});t.shardForecastRecorded=true;}}
+     if(wait){record('post_beu_second_wait_generator',{target:target.id,flat:t.flat,...wait});}
+     else{t.stopped=true;if(!saveGrowth('post',post))throw Error('2회차 연속 목표 중단 기록 저장 실패');return 'fallback';}
+   }
  }
  if(!saveGrowth('post',post))throw Error('2회차 연속 목표 성장 결과 저장 실패');
  return 'pursuing';
@@ -750,6 +909,7 @@ function autoEndgame(){const p=game.player;if(!integrated.resetReady||integrated
  if(typeof game.Endgame?.hotkeyReset!=='function'||typeof game.gainedCelestialPoints!=='function'||typeof game.gainedDoomedParticles!=='function')throw Error('정상 엔드게임 보상 API 확인 실패');
  const before=Number(p.endgames),cp=D(game.gainedCelestialPoints()),dp=D(game.gainedDoomedParticles()),previous=resetRewardHistory(p);
  if(!Number.isFinite(before)||before<0||!cp.gte(0)||!dp.gte(0)||!previous||p.endgame?.celestialPoints==null||p.endgame?.doomedParticles==null)throw Error('엔드게임 보상 또는 완료 이력 확인 실패');
+ const sj=readShardJournal();if(sj&&sj.status!=='complete')throw Error('현실 파편 복구 미완료 · 자동 엔드게임 차단');
  verifyResetJournal(p);
  const j={cycle,status:'pending',before,at:new Date().toISOString(),AM:String(p.antimatter),expectedCP:String(cp),expectedDP:String(dp),balanceCP:String(p.endgame.celestialPoints),balanceDP:String(p.endgame.doomedParticles),previous,...(expectedBEU16!=null?{expectedBEU16}:{}),...(expectedBEUPower!=null?{expectedBEUPower}:{}),...(expectedBEUEP!=null?{expectedBEUEP}:{}),...(expectedBEURG!=null?{expectedBEURG}:{}),...(expectedBEUChain!=null?{expectedBEUChain}:{}),...(expectedBEUSecond!=null?{expectedBEUSecond}:{})};
  // Do not mutate the save if durable intent cannot be recorded.
@@ -786,7 +946,7 @@ const PANEL_PREF='AD-Integrated-v41-panel';let panelPref={collapsed:false,detail
 function storePanel(){try{localStorage.setItem(PANEL_PREF,JSON.stringify(panelPref));}catch(e){}}
 function fmtSecs(ms){if(!Number.isFinite(ms))return '계산 중';const sec=Math.max(0,Math.ceil(ms/1000));return Math.floor(sec/60)+'분 '+sec%60+'초';}
 function ui(){let el=document.getElementById('ad-integrated-control');if(!el){el=document.createElement('div');el.id='ad-integrated-control';el.style.cssText='position:fixed;right:16px;bottom:16px;z-index:2147483647;background:#202630;color:#e6edf3;padding:10px;border:1px solid #58a6ff;border-radius:8px;font:600 12px/1.5 sans-serif;width:310px;max-width:90vw;box-sizing:border-box;overflow-wrap:anywhere;';
- const head=document.createElement('div');head.id='ad41-head';head.style.cssText='display:flex;justify-content:space-between;cursor:move;touch-action:none;user-select:none;';const title=document.createElement('span');title.textContent='AD Endgame v4.3.17';head.appendChild(title);const collapse=document.createElement('button');collapse.id='ad41-collapse';collapse.type='button';collapse.addEventListener('click',()=>{panelPref.collapsed=!panelPref.collapsed;storePanel();ui();});head.appendChild(collapse);el.appendChild(head);
+ const head=document.createElement('div');head.id='ad41-head';head.style.cssText='display:flex;justify-content:space-between;cursor:move;touch-action:none;user-select:none;';const title=document.createElement('span');title.textContent='AD Endgame v4.3.18';head.appendChild(title);const collapse=document.createElement('button');collapse.id='ad41-collapse';collapse.type='button';collapse.addEventListener('click',()=>{panelPref.collapsed=!panelPref.collapsed;storePanel();ui();});head.appendChild(collapse);el.appendChild(head);
  const txt=document.createElement('div');txt.id='ad-integrated-status';txt.style.whiteSpace='pre-line';el.appendChild(txt);
  const body=document.createElement('div');body.id='ad41-body';el.appendChild(body);const more=document.createElement('button');more.id='ad41-more';more.type='button';more.addEventListener('click',()=>{panelPref.detail=!panelPref.detail;storePanel();ui();});body.appendChild(more);const detail=document.createElement('div');detail.id='ad41-detail';detail.style.cssText='white-space:pre-wrap;font-weight:400;max-height:210px;overflow:auto;margin:4px 0;';body.appendChild(detail);
  const controls=document.createElement('div');controls.style.cssText='display:flex;gap:5px;flex-wrap:wrap;margin-top:6px;';body.appendChild(controls);
@@ -4153,7 +4313,9 @@ function run(){if(busy||!integrated.step1||!integrated.step2)return;busy=true;tr
         panel('스텝 2 · 은하 생성기 현실 파편 가속');
         return true;
     }
+    let earlyShardForecastCycle=null;
     function phase5Tick() {
+        const shardRecovery=arguments[0]===true;
         const {G,U,R,phase,total}=stage('은하 생성기 상태',generatorState);
         perf2.mark('generator_phase_'+phase);
         perf2.diagnostic('GG_'+phase,()=>({generated:String(G.generatedGalaxies),balance:String(G.galaxies),cap:String(G.generationCap),rate:String(G.gainPerSecond),sacrifice:G.sacrificeActive,AM:String(w.player.antimatter),TP:String(w.player.dilation?.tachyonParticles),EP:String(w.player.eternityPoints)}));
@@ -4172,7 +4334,9 @@ function run(){if(busy||!integrated.step1||!integrated.step2)return;busy=true;tr
             if(stage('균열 희생 '+(phase+1),()=>generatorSacrifice(G,R))) panel('스텝 2 · 균열 희생 '+(phase+1)+'/'+total);
             return;
         }
-        if(stage('현실 파편 가속 검토',()=>supplementalRSAllowed(w,w.player)&&tryGeneratorArmageddon(G,U,phase,total))) return;
+        // Observe the pre-reward opportunity without changing the existing reset policy.
+        if(!shardRecovery&&earlyShardForecastCycle!==cycle){const forecast=lateShardForecast(w,w.player,'early');if(forecast){earlyShardForecastCycle=cycle;record('generator_early_shard_forecast',forecast);}}
+        if(!shardRecovery&&stage('현실 파편 가속 검토',()=>supplementalRSAllowed(w,w.player)&&tryGeneratorArmageddon(G,U,phase,total))) return;
         if(Date.now()-lastBuy>=BUY_GAP) {
             lastBuy=Date.now();
             // Bootstrap generation even if the next reset or shop purchase would reduce ordinary galaxies.
@@ -4184,7 +4348,7 @@ function run(){if(busy||!integrated.step1||!integrated.step2)return;busy=true;tr
             stage('시간 연구',studyBatch); stage('팽창 업그레이드',dilationPurchases);
         }
         stage('글리프',()=>glyphs(['dilation','time','infinity','power','replication']));
-        stage('균열 충전',()=>generatorRifts(R));
+        if(!shardRecovery)stage('균열 충전',()=>generatorRifts(R));
         faultStage='타키온·영원';
         const C=w.Currency,tp=C.tachyonParticles.value;
         if(w.Player.canEternity===true && resetAllowed()) {
@@ -4233,6 +4397,11 @@ function run(){if(busy||!integrated.step1||!integrated.step2)return;busy=true;tr
             if(fault) return;
             if(typeof w.isEndgameAvailable!=='function') { panel('스텝 2 · —%'); return; }
             if(blocked(p)) { clearOwnedEC(); release(); releaseModeSettings(); panel('스텝 2 · —%'); return; }
+            const recovery=shardRecoveryState(w,p,Date.now());
+            if(recovery&&!recovery.done){
+                clearOwnedEC();release(true);const A=w.Autobuyer;holdOff(A?.bigCrunch);holdOff(A?.eternity);holdOff(A?.dimboost);holdOff(A?.dimBoost);holdOff(A?.galaxy);
+                phase5Tick(true);panel('스텝 2 · 현실 파편 강화 후 보상 복구');return;
+            }
             if(w.isEndgameAvailable()===true) {
                 perf2.mark('endgame_unlock_observed');
                 try{const observedAM=w.Currency?.antimatter?.value??p.antimatter;if(observedAM!=null&&cmp(observedAM,'gte',w.DC?.E9E15??'1e9000000000000000'))perf2.mark('endgame_reward_condition_observed',{check:'before_cleanup'});}catch(e){}
@@ -4348,7 +4517,7 @@ function run(){if(busy||!integrated.step1||!integrated.step2)return;busy=true;tr
 
 // Independent recovery health signal. This reports runtime readiness, not game-strategy correctness.
 const AD_RECOVERY_HEALTH_KEY='__AD_RECOVERY_HEALTH_V1__';
-const AD_RECOVERY_SCRIPT_VERSION='4.3.17';
+const AD_RECOVERY_SCRIPT_VERSION='4.3.18';
 const AD_RECOVERY_TRIAL_HOLD=(()=>{try{return sessionStorage.getItem('AD_RECOVERY_TRIAL_HOLD')==='1';}catch(e){return false;}})();
 const adRecoveryStartedAt=Date.now();
 let adRecoveryReadySamples=0;
