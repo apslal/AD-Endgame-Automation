@@ -31,3 +31,12 @@ However, this does not establish that the user's current port 17844 is running t
 
 ## Decision
 Keep the reconstructed candidate on `reconstruction/v4.3.10-master`. Do not deploy or trigger a real reset until the active-vs-preactivation runtime is conclusively identified and a non-destructive end-to-end acknowledgement test is available.
+
+
+## Follow-up: common.py and scheduled task action
+- `common.py` sets the receiver endpoint to `127.0.0.1:17844`, names the scheduled task `AD-Endgame-ProductionBridge-Watchdog`, and its generic `health()` helper expects `mode: preactivation-health-only`.
+- The supplied Task Scheduler output shows the task action's script basename is `production_runtime.py`, not `watchdog.py`. The screenshot-derived command omitted the action's Arguments field, so it is not yet known whether the task starts the supervisor (no args) or the active serving child (`serve`).
+- In `production_runtime.py`, no arguments invokes `supervise(directory)`; the sole argument `serve` invokes the active receiver. The supervisor validates `production-active.json`, root/token binding and bridge hash before serving; it then expects `mode: production-active` from the active health endpoint.
+- Therefore the earlier inference that the scheduled task itself runs the preactivation watchdog was incorrect. `watchdog.py` is a separate preactivation supervisor. The actual scheduled task targets `production_runtime.py`; its exact runtime mode still needs the Arguments field.
+- The static health helpers intentionally describe different phases: `common.health()` checks preactivation mode, while `production_runtime.active_health()` checks production-active mode. This is not by itself a contradiction; it reflects separate preactivation and active flows.
+- Python AST parsing passed for all four supplied files. Isolated tests passed for six `watchdog.decide` cases and for the health-only handler: authenticated GET returned preactivation mode; POST returned 503 and denied writes.
