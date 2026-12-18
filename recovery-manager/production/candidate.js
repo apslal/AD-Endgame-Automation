@@ -533,6 +533,59 @@ function supplementalPostGrowth(w,p){
  if(Object.keys(counts).length)record('post_growth_supplemental',{counts,AM:String(am()),RS:rs?.value==null?null:String(rs.value),tesseracts:w.Tesseracts?.bought??null});
  return counts;
 }
+// Observe genuine net galaxy growth in wall-clock time. Do not infer AM recovery from DT/RS growth alone.
+function secondGeneratorSample(w,now){
+ const G=w.GalaxyGenerator;
+ if(!Number.isFinite(now)||G?.isCapped!==false||G.sacrificeActive!==false||G.generatedGalaxies==null||G.spentGalaxies==null||G.galaxies==null)return null;
+ const gen=D(G.generatedGalaxies),spent=D(G.spentGalaxies),balance=D(G.galaxies);
+ if(!gen.isFinite()||!spent.isFinite()||!balance.isFinite()||gen.lt(0)||spent.lt(0)||balance.lt(0)||!gen.sub(spent).eq(balance))return null;
+ return {at:now,generated:String(gen),spent:String(spent),balance:String(balance)};
+}
+function secondGeneratorWait(w,old,current,remaining){
+ if(!old||!current||!Number.isFinite(remaining)||remaining<=0||!Number.isFinite(old.at)||!Number.isFinite(current.at)||current.at-old.at<25000||current.at-old.at>120000||
+ !['generated','spent','balance'].every(k=>typeof old[k]==='string'&&old[k].length<=100))return null;
+ const G=w.GalaxyGenerator,C=w.Currency?.galaxyGeneratorGalaxies;
+ if(!C||C.value==null||!D(C.value).eq(current.balance)||G.gainPerSecond==null||!D(G.gainPerSecond).gt(0))return null;
+ const prev=D(old.generated),prevSpent=D(old.spent),prevBalance=D(old.balance),gen=D(current.generated),balance=D(current.balance);
+ if(!prev.isFinite()||!prevSpent.isFinite()||!prevBalance.isFinite()||prev.lt(0)||prevSpent.lt(0)||prevBalance.lt(0)||!prev.sub(prevSpent).eq(prevBalance)||!D(current.spent).eq(prevSpent)||!gen.gt(prev)||!balance.gt(prevBalance))return null;
+ const rate=balance.sub(prevBalance).div((current.at-old.at)/1000);
+ if(!rate.isFinite()||!rate.gt(0))return null;
+ let best=null;
+ for(const k of ['additive','multiplicative']){
+   const u=w.GalaxyGeneratorUpgrades?.[k];
+   if(!u||u.currency!==C||u.isAvailableForPurchase===false||u.isCapped===true||u.canBeBought!==false||u.cost==null||!Number.isSafeInteger(u.boughtAmount)||u.boughtAmount<0)continue;
+   const cost=D(u.cost);
+   if(!cost.isFinite()||!cost.gt(balance))continue;
+   // Bound the decision by the observed *real-time* rate with a 4x slowdown allowance and 30s safety margin.
+   const estimateMs=cost.sub(balance).div(rate).toNumber()*4000+30000;
+   if(!Number.isFinite(estimateMs)||estimateMs>remaining)continue;
+   if(best==null||estimateMs<best.estimateMs)best={key:k,level:u.boughtAmount,cost:String(cost),balance:String(balance),rate:String(rate),estimateMs,remainingMs:remaining};
+ }
+ return best;
+}
+// Read-only late Armageddon research. Never call armageddon from this planner.
+function lateShardForecast(w,p){
+ if(!supplementalSafe(w,p)||!supplementalRSAllowed(w,p)||p.celestials?.pelle?.galaxyGenerator?.phase!==5||w.GalaxyGenerator?.isCapped!==false||w.Pelle?.canArmageddon!==true)return null;
+ const P=w.Pelle,U=w.PelleUpgrade,rs=w.Currency?.realityShards,u=w.GalaxyGeneratorUpgrades?.RSMult;
+ if(!['timeStudiesNoReset','keepEternityChallenges','dilationUpgradesNoReset','tachyonParticlesNoReset'].every(k=>U?.[k]?.canBeApplied===true))return null;
+ if(!u||u.currency!==rs||u.isAvailableForPurchase===false||u.isCapped===true||u.cost==null||!Number.isSafeInteger(u.boughtAmount)||u.boughtAmount<0||typeof u.config?.effect!=='function'||rs?.value==null||P.cel?.remnants==null||P.remnantsGain==null||P.realityShardGainPerSecond==null||P.nextRealityShardGain==null)return null;
+ const old=D(P.cel.remnants),gain=D(P.remnantsGain),rate=D(P.realityShardGainPerSecond),next=D(P.nextRealityShardGain),cost=D(u.cost),balance=D(rs.value);
+ if(![old,gain,rate,next,cost,balance].every(x=>x.isFinite())||!old.gt(0)||!gain.gt(0)||!rate.gt(0)||!cost.gt(0)||balance.lt(0)||!next.gte(rate.times(1e6)))return null;
+ const a=w.EndgameUpgrade(6),b=w.EndgameUpgrade(14);
+ const funds=next.times(5);
+ if(a.isBought!==true&&a.isAvailableForPurchase!==true&&funds.gte('1e279'))return null;
+ if(b.isBought!==true&&b.isAvailableForPurchase!==true&&D(w.GalaxyGenerator.galaxies).gte('1e39'))return null;
+ let available=funds,buys=0;
+ for(;buys<8;buys++){
+   const price=cost.times(D('1e'+(10*buys)));
+   if(!available.gte(price.times(100)))break;
+   available=available.sub(price);
+ }
+ if(buys===0||balance.gte(cost.times(100)))return null;
+ const mult=D(u.config.effect(u.boughtAmount+buys)).div(u.config.effect(u.boughtAmount));
+ if(!mult.isFinite()||!mult.gt(1))return null;
+ return {mode:'research_only',remnants:String(old),gain:String(gain),nextRemnants:String(old.plus(gain)),rate:String(rate),nextRate:String(next),firstCost:String(cost),projectedFiveGameSeconds:String(funds),projectedPurchases:buys,projectedPreCapMultiplier:String(mult),rewardRecoveryVerified:false};
+}
 function postBEUSecond(w,p,now,target){
  const u=w.BreakEternityUpgrade?.[target.key], gate=w.DC?.E9E15;
  if(!u||u.boughtAmount!==(target.before)||p.breakEternityRebuyables?.[target.id]!== (target.before)||!Number.isSafeInteger(p.breakEternityRebuyables?.[5])||p.breakEternityRebuyables[5]<1||w.BreakEternityUpgrade?.galaxyScaleDelay?.boughtAmount!==p.breakEternityRebuyables[5])return 'fallback';
@@ -566,6 +619,7 @@ function postBEUSecond(w,p,now,target){
  if(curr==null||goal==null||!Number.isFinite(now-post.at)||now<post.at)return 'fallback';
  const t=post.secondChain.trend?.id===target.id?post.secondChain.trend:(post.secondChain.trend={id:target.id,at:now,base:curr,last:curr,flat:0});
  if(t.stopped===true||now-post.at>=1800000)return 'fallback';
+ if(t.gg==null&&t.at===now)t.gg=secondGeneratorSample(w,now);
  if(!saveGrowth('post',post))throw Error('2회차 연속 목표 성장 기록 저장 실패');
  const counts={},currencyKeys={antimatterMult:'antimatter',IPMult:'infinityPoints',EPMult:'eternityPoints',additive:'galaxyGeneratorGalaxies',multiplicative:'galaxyGeneratorGalaxies'};
  for(const k of POST_BEU15_KEYS){
@@ -585,9 +639,9 @@ function postBEUSecond(w,p,now,target){
  if(Object.keys(counts).length){
    record('post_beu_'+(target.event)+'_generator',{counts,AM:String(am())});
    // A purchase changes the growth regime; do not extrapolate across it.
-   t.at=now;t.base=after;t.last=after;t.flat=0;
+   t.at=now;t.base=after;t.last=after;t.flat=0;t.gg=secondGeneratorSample(w,now);
  }else if(extra.tesseract||extra.RSMult){
-   t.at=now;t.base=after;t.last=after;t.flat=0;
+   t.at=now;t.base=after;t.last=after;t.flat=0;t.gg=secondGeneratorSample(w,now);
  }else if(now-t.at>=30000){
    // AM is layered: report a local log-log slope, never use extrapolation alone to terminate.
    const a=Math.log10(t.base),b=Math.log10(after),g=Math.log10(goal);
@@ -595,8 +649,13 @@ function postBEUSecond(w,p,now,target){
    const oldEta=estimateGrowth(t.base,after,goal,now-t.at);
    t.flat=after<=t.last?t.flat+1:0;
    record('post_beu_'+(target.event)+'_growth',{AM:String(am()),etaMs:eta,legacyEtaMs:oldEta,flat:t.flat,etaAdvisory:true,remainingMs:Math.max(0,1800000-(now-post.at))});
-   t.at=now;t.base=after;t.last=after;
-   if(t.flat>=3){t.stopped=true;if(!saveGrowth('post',post))throw Error('2회차 연속 목표 중단 기록 저장 실패');return 'fallback';}
+   const currentGG=secondGeneratorSample(w,now),oldGG=t.gg;
+   t.at=now;t.base=after;t.last=after;t.gg=currentGG;
+   if(t.flat>=3){
+     const remaining=1800000-(now-post.at),wait=secondGeneratorWait(w,oldGG,currentGG,remaining);
+     if(wait){record('post_beu_second_wait_generator',{target:target.id,flat:t.flat,...wait});}
+     else{const forecast=lateShardForecast(w,p);if(forecast)record('post_beu_second_shard_forecast',{target:target.id,...forecast});t.stopped=true;if(!saveGrowth('post',post))throw Error('2회차 연속 목표 중단 기록 저장 실패');return 'fallback';}
+   }
  }
  if(!saveGrowth('post',post))throw Error('2회차 연속 목표 성장 결과 저장 실패');
  return 'pursuing';
@@ -786,7 +845,7 @@ const PANEL_PREF='AD-Integrated-v41-panel';let panelPref={collapsed:false,detail
 function storePanel(){try{localStorage.setItem(PANEL_PREF,JSON.stringify(panelPref));}catch(e){}}
 function fmtSecs(ms){if(!Number.isFinite(ms))return '계산 중';const sec=Math.max(0,Math.ceil(ms/1000));return Math.floor(sec/60)+'분 '+sec%60+'초';}
 function ui(){let el=document.getElementById('ad-integrated-control');if(!el){el=document.createElement('div');el.id='ad-integrated-control';el.style.cssText='position:fixed;right:16px;bottom:16px;z-index:2147483647;background:#202630;color:#e6edf3;padding:10px;border:1px solid #58a6ff;border-radius:8px;font:600 12px/1.5 sans-serif;width:310px;max-width:90vw;box-sizing:border-box;overflow-wrap:anywhere;';
- const head=document.createElement('div');head.id='ad41-head';head.style.cssText='display:flex;justify-content:space-between;cursor:move;touch-action:none;user-select:none;';const title=document.createElement('span');title.textContent='AD Endgame v4.3.17';head.appendChild(title);const collapse=document.createElement('button');collapse.id='ad41-collapse';collapse.type='button';collapse.addEventListener('click',()=>{panelPref.collapsed=!panelPref.collapsed;storePanel();ui();});head.appendChild(collapse);el.appendChild(head);
+ const head=document.createElement('div');head.id='ad41-head';head.style.cssText='display:flex;justify-content:space-between;cursor:move;touch-action:none;user-select:none;';const title=document.createElement('span');title.textContent='AD Endgame v4.3.18';head.appendChild(title);const collapse=document.createElement('button');collapse.id='ad41-collapse';collapse.type='button';collapse.addEventListener('click',()=>{panelPref.collapsed=!panelPref.collapsed;storePanel();ui();});head.appendChild(collapse);el.appendChild(head);
  const txt=document.createElement('div');txt.id='ad-integrated-status';txt.style.whiteSpace='pre-line';el.appendChild(txt);
  const body=document.createElement('div');body.id='ad41-body';el.appendChild(body);const more=document.createElement('button');more.id='ad41-more';more.type='button';more.addEventListener('click',()=>{panelPref.detail=!panelPref.detail;storePanel();ui();});body.appendChild(more);const detail=document.createElement('div');detail.id='ad41-detail';detail.style.cssText='white-space:pre-wrap;font-weight:400;max-height:210px;overflow:auto;margin:4px 0;';body.appendChild(detail);
  const controls=document.createElement('div');controls.style.cssText='display:flex;gap:5px;flex-wrap:wrap;margin-top:6px;';body.appendChild(controls);
@@ -4348,7 +4407,7 @@ function run(){if(busy||!integrated.step1||!integrated.step2)return;busy=true;tr
 
 // Independent recovery health signal. This reports runtime readiness, not game-strategy correctness.
 const AD_RECOVERY_HEALTH_KEY='__AD_RECOVERY_HEALTH_V1__';
-const AD_RECOVERY_SCRIPT_VERSION='4.3.17';
+const AD_RECOVERY_SCRIPT_VERSION='4.3.18';
 const AD_RECOVERY_TRIAL_HOLD=(()=>{try{return sessionStorage.getItem('AD_RECOVERY_TRIAL_HOLD')==='1';}catch(e){return false;}})();
 const adRecoveryStartedAt=Date.now();
 let adRecoveryReadySamples=0;
