@@ -20,7 +20,7 @@ try{const old=JSON.parse(localStorage.getItem('AD-Integrated-v41-research')||'nu
 function record(type,detail={}){const row={at:new Date().toISOString(),cycle,type,...detail};diagnostic.push(row);if(diagnostic.length>300)diagnostic.shift();const log=game.Pelle?.isDoomed?integrated.step2?.log:integrated.step1?.log;log?.note(type,detail);try{localStorage.setItem('AD-Integrated-v4-diagnostics',JSON.stringify(diagnostic));}catch(e){console.warn('[AD v4] diagnostic storage',e);}}
 try{const old=JSON.parse(localStorage.getItem('AD-Integrated-v4-diagnostics')||'[]');if(Array.isArray(old))diagnostic=old.slice(-300);}catch(e){}
 function loadGrowth(phase){try{const x=JSON.parse(localStorage.getItem('AD-Integrated-v4-growth-'+phase)||'null');return x?.cycle===cycle&&Number.isFinite(x.at)?x:null;}catch(e){return null;}}
-function saveGrowth(phase,x){try{localStorage.setItem('AD-Integrated-v4-growth-'+phase,JSON.stringify({cycle,at:x.at,done:x.done,reason:x.reason??null}));return true;}catch(e){researchError='파밍 제한 저장 실패: '+String(e?.message||e);return false;}}
+function saveGrowth(phase,x){try{localStorage.setItem('AD-Integrated-v4-growth-'+phase,JSON.stringify({cycle,at:x.at,done:x.done,reason:x.reason??null,...(phase==='post'&&x.beu16?{beu16:x.beu16}:{})}));return true;}catch(e){researchError='파밍 제한 저장 실패: '+String(e?.message||e);return false;}}
 function key(p){return [p.records?.gameCreatedTime,p.records?.fullGameCompletions,p.endgames].map(String).join(':');}
 function safeNormal(p){return !!p&&p.disablePostReality===false&&p.isGameEnd===false&&game.GameEnd?.creditsEverClosed!==true&&game.GameEnd?.removeAdditionalEnd!==true&&game.Alpha?.isRunning===false&&game.LHC?.voidRunning===false&&game.LHC?.nullifiedVoidRunning===false&&p.endgame?.overcharge?.isRunning===false;}
 function safePre(p){return safeNormal(p)&&game.Pelle?.isDoomed===false&&!p.challenge?.normal?.current&&!p.challenge?.infinity?.current&&!p.challenge?.eternity?.current&&['Teresa','Effarig','Enslaved','V','Ra','Laitela'].every(k=>game[k]?.isRunning===false)&&game.AutomatorBackend?.isOn!==true;}
@@ -158,13 +158,13 @@ function postBEU16(w,p,now){
  const curr=logLinear(am()),goal=logLinear(u.cost);
  if(curr==null||goal==null||!Number.isFinite(now-post.at)||now<post.at)return 'fallback';
  const t=post.beu16??(post.beu16={at:now,base:curr,last:curr,flat:0});
- if(now-post.at>=1800000)return 'fallback';
+ if(t.stopped===true||now-post.at>=1800000)return 'fallback';
  if(now-t.at>=30000){
    const eta=estimateGrowth(t.base,curr,goal,now-t.at);
    t.flat=curr<=t.last? t.flat+1:0;
    record('post_beu16_growth',{AM:String(am()),etaMs:eta,flat:t.flat});
    t.at=now;t.base=curr;t.last=curr;
-   if(t.flat>=3||eta!==null&&eta>1800000-(now-post.at))return 'fallback';
+   if(t.flat>=3||eta!==null&&eta>1800000-(now-post.at)){t.stopped=true;saveGrowth('post',post);return 'fallback';}
  }
  if(!saveGrowth('post',post))throw Error('BEU16 성장 기록 저장 실패');
  const counts={};
@@ -182,7 +182,7 @@ function postBEU16(w,p,now){
  if(Object.keys(counts).length)record('post_beu16_generator',{counts});
  return 'pursuing';
 }
-function postGrowth(w,log){const p=w.player;if(!safeNormal(p)||!w.Pelle?.isDoomed)return false;if(!post){const saved=loadGrowth('post');post={at:saved?.at??Date.now(),last:0,done:saved?.done===true,baseAt:Date.now(),base:logAM(am())};saveGrowth('post',post);}if(post.done)return false;const now=Date.now();if(now-post.last>=CFG.checkMs){const goal=postBEU16(w,p,now);if(goal==='pursuing'||goal==='acquired'){post.last=now;post.baseRate=null;post.baseAt=now;return true;}}else if(post.beu16)return true;if(now-post.at>=CFG.maxPostMs){post.done=true;saveGrowth('post',post);record('post_growth_end',{reason:'time_limit'});return false;}if(now-post.last<CFG.checkMs)return true;post.last=now;
+function postGrowth(w,log){const p=w.player;if(!safeNormal(p)||!w.Pelle?.isDoomed)return false;if(!post){const saved=loadGrowth('post');post={at:saved?.at??Date.now(),last:0,done:saved?.done===true,baseAt:Date.now(),base:logAM(am()),beu16:saved?.beu16&&Number.isFinite(saved.beu16.at)&&Number.isFinite(saved.beu16.base)&&Number.isFinite(saved.beu16.last)&&Number.isSafeInteger(saved.beu16.flat)&&saved.beu16.flat>=0?saved.beu16:null};saveGrowth('post',post);}if(post.done)return false;const now=Date.now();if(now-post.last>=CFG.checkMs){const goal=postBEU16(w,p,now);if(goal==='pursuing'||goal==='acquired'){post.last=now;post.baseRate=null;post.baseAt=now;return true;}}else if(post.beu16&&!post.beu16.stopped&&now-post.at<1800000)return true;if(now-post.at>=CFG.maxPostMs){post.done=true;saveGrowth('post',post);record('post_growth_end',{reason:'time_limit'});return false;}if(now-post.last<CFG.checkMs)return true;post.last=now;
  const beu15=postBEU15(w,p,now);
  if(beu15==='pursuing')return true;
  if(beu15==='finish'){
