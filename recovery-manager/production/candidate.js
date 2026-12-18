@@ -214,11 +214,14 @@ function resetRewardHistory(p){const h=p.records?.recentEndgames?.[0];return Arr
 function validResetResult(j,p){const after=Number(p?.endgames),history=resetRewardHistory(p);if(!Number.isFinite(after)||!(after>j.before)||!history||history.length<5||JSON.stringify(history)===JSON.stringify(j.previous)||!D(history[2]).gte(0)||!D(history[3]).gte(0)||!D(history[4]).gt(0)||Math.abs((after-j.before)-Number(history[4]))>Math.max(1e-9,Math.abs(after)*Number.EPSILON*4))return false;
  // Native history recalculates gains AFTER currency is added, so at the cap the recorded reward can be smaller than the preview.
  const cp=p.endgame?.celestialPoints,dp=p.endgame?.doomedParticles;
+ if(j.expectedBEU16!=null&&(!Number.isSafeInteger(j.expectedBEU16)||j.expectedBEU16<1||!Number.isSafeInteger(p.breakEternityRebuyables?.[5])||p.breakEternityRebuyables[5]<j.expectedBEU16))return false;
  return cp!=null&&dp!=null&&D(cp).gte(D(j.balanceCP).plus(j.expectedCP))&&D(dp).gte(D(j.balanceDP).plus(j.expectedDP));
 }
 function autoEndgame(){const p=game.player;if(!integrated.resetReady||integrated.error||integrated.paused)return false;
  if(!p||key(p)!==cycle||p!==ref||!safeNormal(p)||game.Pelle?.isDoomed!==true||game.isEndgameAvailable?.()!==true)return false;
  if(!post?.done)return false;
+ const expectedBEU16=post.reason==='beu16_acquired'?p.breakEternityRebuyables?.[5]:null;
+ if(post.reason==='beu16_acquired'&&(!Number.isSafeInteger(expectedBEU16)||expectedBEU16<1||game.BreakEternityUpgrade?.galaxyScaleDelay?.boughtAmount!==expectedBEU16))throw Error('BEU16 구매 완료 기록과 현재 세이브 불일치 · 자동 초기화 차단');
  if(game.AutomatorBackend?.isOn===true||p.challenge?.normal?.current||p.challenge?.infinity?.current||p.challenge?.eternity?.current||['Teresa','Effarig','Enslaved','V','Ra','Laitela'].some(k=>game[k]?.isRunning!==false))throw Error('엔드게임 자동 초기화 전 특수 현실/도전/오토메이터 확인 필요');
  if(p.endgame?.respec===true||p.celestials?.teresa?.disCharge===true||p.endgame?.overcharge?.discharge?.infinite===true)throw Error('예약된 마스터리/충전 해제 확인 필요 · 자동 초기화 중지');
  if(game.Autobuyer?.endgame?.isActive===true)throw Error('게임 자체 엔드게임 자동구매기 충돌');
@@ -227,7 +230,7 @@ function autoEndgame(){const p=game.player;if(!integrated.resetReady||integrated
  const before=Number(p.endgames),cp=D(game.gainedCelestialPoints()),dp=D(game.gainedDoomedParticles()),previous=resetRewardHistory(p);
  if(!Number.isFinite(before)||before<0||!cp.gte(0)||!dp.gte(0)||!previous||p.endgame?.celestialPoints==null||p.endgame?.doomedParticles==null)throw Error('엔드게임 보상 또는 완료 이력 확인 실패');
  verifyResetJournal(p);
- const j={cycle,status:'pending',before,at:new Date().toISOString(),AM:String(p.antimatter),expectedCP:String(cp),expectedDP:String(dp),balanceCP:String(p.endgame.celestialPoints),balanceDP:String(p.endgame.doomedParticles),previous};
+ const j={cycle,status:'pending',before,at:new Date().toISOString(),AM:String(p.antimatter),expectedCP:String(cp),expectedDP:String(dp),balanceCP:String(p.endgame.celestialPoints),balanceDP:String(p.endgame.doomedParticles),previous,...(expectedBEU16!=null?{expectedBEU16}:{})};
  // Do not mutate the save if durable intent cannot be recorded.
  writeResetJournal(j);integrated.resetReady=false;lastGrowth='엔드게임 보상 획득 중';
  record('auto_endgame_requested',j);integrated.step2.log.mark('auto_endgame_requested');integrated.step2.log.exportData();integrated.step1.log.exportData();saveResearch(true);
