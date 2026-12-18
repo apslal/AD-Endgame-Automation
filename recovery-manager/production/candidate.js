@@ -453,7 +453,8 @@ function supplementalPostGrowth(w,p){
  if(gate==null||!am().gte(gate)||!D(p.antimatter).gte(gate)||!C)return {};
  const counts={},identity=()=>{if(!supplementalSafe(w,p)||!am().gte(gate)||!D(p.antimatter).gte(gate))throw Error('추가 구매 후 엔드게임 보상 조건 손실');};
  const add=(k,n=1)=>{counts[k]=(counts[k]||0)+n;identity();};
- const reserve=(currency,cost,factor=100)=>currency?.value!=null&&cost!=null&&D(cost).gt(0)&&D(currency.value).gte(D(cost).times(factor));
+ // At layered magnitudes multiplying by 0.01 may round to the original balance.
+ const reserve=(currency,cost,factor=100)=>currency?.value!=null&&cost!=null&&D(cost).gt(0)&&D(currency.value).gt(cost)&&D(currency.value).gte(D(cost).times(factor))&&D(currency.value).sub(cost).gt(0);
  const t=supplementalTesseracts(w,p);if(t)add('tesseract',t);
  // Spend at most one percent of the starting shard balance per check (EM112 couples RS to DT).
  const rs=C.realityShards,rsStart=rs?.value==null?null:D(rs.value),rsFloor=rsStart?.times(0.99);
@@ -504,13 +505,13 @@ function supplementalPostGrowth(w,p){
    }
  }
  const ep=C.eternityPoints,epFloor=ep?.value==null?null:D(ep.value).times(0.9);
- if(epFloor!=null&&typeof w.TimeDimension==='function'&&typeof w.buyMaxTimeDimension==='function'&&typeof w.ImaginaryUpgrade==='function'&&typeof w.DualityUpgrade==='function'&&typeof w.RealityUpgrade==='function'&&w.ImaginaryUpgrade(15)?.isLockingMechanics===false&&w.DualityUpgrade(15)?.isLockingMechanics===false&&w.RealityUpgrade(13)?.isLockingMechanics===false){
+ if(epFloor!=null&&typeof w.TimeDimension==='function'&&typeof w.buySingleTimeDimension==='function'&&typeof w.ImaginaryUpgrade==='function'&&typeof w.DualityUpgrade==='function'&&typeof w.RealityUpgrade==='function'&&w.ImaginaryUpgrade(15)?.isLockingMechanics===false&&w.DualityUpgrade(15)?.isLockingMechanics===false&&w.RealityUpgrade(13)?.isLockingMechanics===false){
    for(let i=8;i>=1;i--){
      const u=w.TimeDimension(i);
-     if(u?.isUnlocked!==true||u.bought==null||!reserve(ep,u.cost)||!D(ep.value).times(0.99).gte(epFloor))continue;
-     const old=D(u.bought),ok=w.buyMaxTimeDimension(i,0.01,true);
+     if(u?.isUnlocked!==true||u.bought==null||!reserve(ep,u.cost)||!D(ep.value).sub(u.cost).gte(epFloor))continue;
+     const old=D(u.bought),ok=w.buySingleTimeDimension(i,true);
      if(ok===false&&D(u.bought).eq(old))continue;
-     if(ok!==true||!D(u.bought).gt(old)||!D(ep.value).gte(epFloor))throw Error('시간 차원 추가 구매 검증 실패');
+     if(ok!==true||!D(u.bought).eq(old.plus(1))||!D(ep.value).gte(epFloor))throw Error('시간 차원 추가 구매 검증 실패');
      add('timeDimension');
    }
  }
