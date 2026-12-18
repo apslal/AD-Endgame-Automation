@@ -138,7 +138,8 @@ function postBEU15(w,p,now){
 // First BEU16 goal, isolated from the existing BEU15 and reward paths.
 function postBEU16(w,p,now){
  const u=w.BreakEternityUpgrade?.galaxyScaleDelay, gate=w.DC?.E9E15;
- if(!u||u.boughtAmount!==0||p.breakEternityRebuyables?.[4]!==1)return 'fallback';
+ if(!u||u.boughtAmount!==0||p.breakEternityRebuyables?.[5]!==0||p.breakEternityRebuyables?.[4]!==1)return 'fallback';
+ if(!Number.isFinite(now-post.at)||now<post.at||now-post.at>=1800000)return 'fallback';
  if(p!==ref||key(p)!==cycle||!safeNormal(p)||w.Pelle?.isDoomed!==true||p.break2!==true||
  p.dilation?.active!==true||p.challenge?.normal?.current||p.challenge?.infinity?.current||p.challenge?.eternity?.current||
  w.AutomatorBackend?.isOn!==false||w.Autobuyer?.endgame?.isActive===true||
