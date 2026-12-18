@@ -653,8 +653,9 @@ function postBEUSecond(w,p,now,target){
    t.at=now;t.base=after;t.last=after;t.gg=currentGG;
    if(t.flat>=3){
      const remaining=1800000-(now-post.at),wait=secondGeneratorWait(w,oldGG,currentGG,remaining);
+     if(t.shardForecastRecorded!==true){const forecast=lateShardForecast(w,p);if(forecast){record('post_beu_second_shard_forecast',{target:target.id,...forecast});t.shardForecastRecorded=true;}}
      if(wait){record('post_beu_second_wait_generator',{target:target.id,flat:t.flat,...wait});}
-     else{const forecast=lateShardForecast(w,p);if(forecast)record('post_beu_second_shard_forecast',{target:target.id,...forecast});t.stopped=true;if(!saveGrowth('post',post))throw Error('2회차 연속 목표 중단 기록 저장 실패');return 'fallback';}
+     else{t.stopped=true;if(!saveGrowth('post',post))throw Error('2회차 연속 목표 중단 기록 저장 실패');return 'fallback';}
    }
  }
  if(!saveGrowth('post',post))throw Error('2회차 연속 목표 성장 결과 저장 실패');
