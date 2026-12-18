@@ -4038,7 +4038,7 @@ function run(){if(busy||!integrated.step1||!integrated.step2)return;busy=true;tr
     }
     function generatorPurchases(U) {
         for(const k of GG_KEYS) {
-            if(k==='RSMult' && w.EndgameMilestone?.fasterGalaxies?.isReached!==true) continue;
+            if(k==='RSMult' && !supplementalRSAllowed(w,w.player)) continue;
             faultStage='은하 생성기 구매 '+k;
             const u=U[k];
             if(!u) throw Error('Generator upgrade unavailable: '+k);
@@ -4051,7 +4051,7 @@ function run(){if(busy||!integrated.step1||!integrated.step2)return;busy=true;tr
                 const before=u.boughtAmount;
                 // Use native Decimal currency comparison when available. Preserve the existing reserve.
                 if(!(k==='additive' && before===0)) {
-                    const reserve=dec(u.cost).times(2);
+                    const reserve=dec(u.cost).times(k==='RSMult'?100:2);
                     const affordable=typeof u.currency.gte==='function'?u.currency.gte(reserve):cmp(u.currency.value,'gte',reserve);
                     if(typeof affordable!=='boolean') throw Error('Generator reserve check invalid: '+k);
                     if(!affordable) break;
@@ -4119,13 +4119,13 @@ function run(){if(busy||!integrated.step1||!integrated.step2)return;busy=true;tr
         if(!Number.isFinite(beforeSec)||beforeSec<=45) return null;
         const currentCapSec=dec(G.generationCaps[phase].cap).sub(G.generatedGalaxies).div(rate).toNumber();
         if(!Number.isFinite(currentCapSec)||currentCapSec<=2) return null;
-        // Forecast only what can be purchased within 5s, with the existing 2x reserve.
+        // Forecast only what can be purchased within 5s, with the shard-specific 100x reserve.
         // Ignore any retained balance after reset to avoid overestimating the benefit.
         function countAffordable(funds) {
             let n=0;
             for(;n<8;n++) {
-                const cost=dec(u.config.cost(u.boughtAmount+n));
-                if(!cmp(cost,'gt',0)||!cmp(funds,'gte',cost.times(2))) break;
+                const cost=dec(u.cost??u.config.cost(u.boughtAmount)).times(dec('1e'+(10*n)));
+                if(!cmp(cost,'gt',0)||!cmp(funds,'gte',cost.times(100))) break;
                 funds=funds.sub(cost);
             }
             return n;
@@ -4168,7 +4168,7 @@ function run(){if(busy||!integrated.step1||!integrated.step2)return;busy=true;tr
             if(stage('균열 희생 '+(phase+1),()=>generatorSacrifice(G,R))) panel('스텝 2 · 균열 희생 '+(phase+1)+'/'+total);
             return;
         }
-        if(stage('현실 파편 가속 검토',()=>tryGeneratorArmageddon(G,U,phase,total))) return;
+        if(stage('현실 파편 가속 검토',()=>supplementalRSAllowed(w,w.player)&&tryGeneratorArmageddon(G,U,phase,total))) return;
         if(Date.now()-lastBuy>=BUY_GAP) {
             lastBuy=Date.now();
             // Bootstrap generation even if the next reset or shop purchase would reduce ordinary galaxies.
