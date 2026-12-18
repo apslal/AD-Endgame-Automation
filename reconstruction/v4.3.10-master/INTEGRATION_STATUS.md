@@ -29,7 +29,9 @@ Status: INTEGRATED ON RECONSTRUCTION BRANCH ONLY. NOT DEPLOYED.
 ## Not verified
 - No real browser/game runtime test was run.
 - The six isolated acknowledgement tests were rerun after the no-auto-retry change and passed.
+- The available project `AD_Drive_Bridge_v2.py` receiver's actual `accept()` function was imported and exercised in a temporary isolated directory; all six save/performance acknowledgement and file-write tests passed.
 - No live PC bridge round-trip or real Drive write was performed.
+- The available v2 receiver listens on port 17843; the prior PC screenshots show a different production-active receiver on port 17844. Its source was not found, so compatibility with the currently installed production receiver remains unverified.
 - Cross-tab / cross-process duplicate execution has not been tested.
 - The bridge receiver implementation was not independently fetched in this task; its runtime ACK semantics still need an integration test.
 - No production deployment or user save modification was performed.
