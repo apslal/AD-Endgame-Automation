@@ -621,7 +621,11 @@ function shardRetention(w,p){
  const rebuyables={};for(const k of Object.keys(c.rebuyables)){const n=c.rebuyables[k];if(!Number.isSafeInteger(n)||n<0)return null;rebuyables[k]=n;}
  const retain=['timeStudiesNoReset','keepEternityChallenges','dilationUpgradesNoReset','tachyonParticlesNoReset'];
  if(!retain.every(k=>w.PelleUpgrade?.[k]?.canBeApplied===true))return null;
+ const high={};for(const k of ['totalEndgameAntimatter','totalInfinityPoints','totalEternityPoints']){
+   const v=c.records?.[k];if(v==null||!D(v).isFinite()||D(v).lt(0))return null;high[k]=String(v);
+ }
  return {beu:beu.slice(),masteries:masteries.slice(),tesseracts:p.celestials.enslaved.tesseracts,rsLevel:rs.boughtAmount,
+ high,expectedIPUncap:p.breakEternityUpgrades?.has?.('doubleIPUncap')===true,
  cp:String(p.endgame.celestialPoints),dp:String(p.endgame.doomedParticles),tp:String(p.dilation.tachyonParticles),
  gg:{generated:String(G.generatedGalaxies),spent:String(G.spentGalaxies)},rifts,rebuyables,
  retention:{studies:p.dilation.studies.slice(),ec:{...p.eternityChalls},dilation:{...p.dilation.rebuyables}}};
@@ -631,6 +635,8 @@ function shardPreserved(w,p,j,immediate=false){
  JSON.stringify(p.endgameMasteries?.masteries)!==JSON.stringify(j.masteries)||!D(p.endgame?.celestialPoints).eq(j.cp)||!D(p.endgame?.doomedParticles).eq(j.dp)||
  !D(p.dilation?.tachyonParticles).gte(j.tp)||p.celestials?.enslaved?.tesseracts<j.tesseracts)return false;
  const c=p.celestials.pelle,G=c.galaxyGenerator;
+ if(j.high!=null&&!['totalEndgameAntimatter','totalInfinityPoints','totalEternityPoints'].every(k=>typeof j.high[k]==='string'&&D(j.high[k]).isFinite()&&D(c.records?.[k]).gte(j.high[k])))return false;
+ if(j.expectedIPUncap===true&&p.breakEternityUpgrades?.has?.('doubleIPUncap')!==true)return false;
  if(G?.unlocked!==true||G.phase!==5||G.sacrificeActive!==false||!D(G.generatedGalaxies).gte(j.gg.generated)||!D(G.spentGalaxies).gte(j.gg.spent)||
  !D(c.remnants).gte(j.nextRemnants)||!D(w.Pelle.realityShardGainPerSecond).gte(D(j.nextRate).times(0.999999)))return false;
  if(!['timeStudiesNoReset','keepEternityChallenges','dilationUpgradesNoReset','tachyonParticlesNoReset'].every(k=>w.PelleUpgrade?.[k]?.canBeApplied===true))return false;
@@ -894,10 +900,18 @@ function readResetJournal(){const raw=localStorage.getItem(RESET_JOURNAL);if(!ra
 function writeResetJournal(j){localStorage.setItem(RESET_JOURNAL,JSON.stringify(j));resetJournal=j;}
 function resetOrigin(k){return k.split(':').slice(0,-1).join(':');}
 function verifyResetJournal(p,allowRecovery=false){const j=readResetJournal();resetJournal=j;if(!j||resetOrigin(j.cycle)!==resetOrigin(key(p)))return;
- if(allowRecovery&&j.status==='pending'&&game.Pelle?.isDoomed===false&&validResetResult(j,p)){writeResetJournal({...j,status:'confirmed',after:Number(p.endgames),history:resetRewardHistory(p),confirmedAt:new Date().toISOString(),recovered:true});record('auto_endgame_recovered',{previousCycle:j.cycle,after:Number(p.endgames)});return;}
+ if(allowRecovery&&j.status==='pending'&&game.Pelle?.isDoomed===false&&validResetResult(j,p)){writeResetJournal({...j,status:'confirmed',after:Number(p.endgames),history:resetRewardHistory(p),confirmedAt:new Date().toISOString(),recovered:true,rewardAccounting:resetRewardAccounting(j,p)});record('auto_endgame_recovered',{previousCycle:j.cycle,after:Number(p.endgames)});return;}
  if(j.status==='pending'||j.cycle===key(p)||Number(p.endgames)<Number(j.after??j.before))throw Error('이전 자동 엔드게임 결과 확인 필요 · 보상 이력과 세이브 확인 후 수동 복구 (자동 재호출 차단)');
 }
 function resetRewardHistory(p){const h=p.records?.recentEndgames?.[0];return Array.isArray(h)?h.map(String):null;}
+function resetRewardAccounting(j,p){
+ const out={};for(const [k,balance,expected] of [['CP','celestialPoints','expectedCP'],['DP','doomedParticles','expectedDP']]){
+   const prior=D(j['balance'+k]),after=D(p.endgame[balance]),gain=D(j[expected]),delta=after.sub(prior);
+   const visible=after.gt(prior),representable=prior.plus(gain).gt(prior);
+   out[k]={expected:String(gain),delta:String(delta),visible,classification:gain.eq(0)?'zero_expected':visible?'visible':representable?'unexpected_missing':'not_representable'};
+ }
+ return out;
+}
 function validResetResult(j,p){const after=Number(p?.endgames),history=resetRewardHistory(p);if(!Number.isFinite(after)||!(after>j.before)||!history||history.length<5||JSON.stringify(history)===JSON.stringify(j.previous)||!D(history[2]).gte(0)||!D(history[3]).gte(0)||!D(history[4]).gt(0)||Math.abs((after-j.before)-Number(history[4]))>Math.max(1e-9,Math.abs(after)*Number.EPSILON*4))return false;
  // Native history recalculates gains AFTER currency is added, so at the cap the recorded reward can be smaller than the preview.
  const cp=p.endgame?.celestialPoints,dp=p.endgame?.doomedParticles;
@@ -946,7 +960,7 @@ function autoEndgame(){const p=game.player;if(!integrated.resetReady||integrated
  if(result!==true||game.Pelle?.isDoomed!==false||!validResetResult(j,next))throw Error('자동 엔드게임 보상/횟수 확인 실패 · 자동 재호출 차단');
  const confirmed={...j,status:'confirmed',after,history,confirmedAt:new Date().toISOString()};
  // Completion and representable credited balance are different at very large balances.
- if(typeof D(next.endgame.celestialPoints).sub==='function'){confirmed.rewardAccounting={CP:{expected:j.expectedCP,delta:String(D(next.endgame.celestialPoints).sub(j.balanceCP)),visible:D(next.endgame.celestialPoints).gt(j.balanceCP)},DP:{expected:j.expectedDP,delta:String(D(next.endgame.doomedParticles).sub(j.balanceDP)),visible:D(next.endgame.doomedParticles).gt(j.balanceDP)}};}writeResetJournal(confirmed);
+ if(typeof D(next.endgame.celestialPoints).sub==='function')confirmed.rewardAccounting=resetRewardAccounting(j,next);writeResetJournal(confirmed);
  research.aggregate.auto_endgame_confirmed=(research.aggregate.auto_endgame_confirmed||0)+1;researchCycle().autoEndgame=confirmed;
  // Associate reset outcome with the old cycle in integrated diagnostics and the new cycle in native history.
  bounded(diagnostic,{at:confirmed.confirmedAt,cycle,type:'auto_endgame_confirmed',before,after,history},300);try{localStorage.setItem('AD-Integrated-v4-diagnostics',JSON.stringify(diagnostic));}catch(e){}saveResearch(true);
