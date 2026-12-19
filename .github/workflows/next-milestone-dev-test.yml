@@ -1,0 +1,45 @@
+name: Next milestones and reward accounting development verification
+on:
+  push:
+    branches: [next-milestone-v4.3.19-dev]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/checkout@v4
+        with:
+          ref: 95aaca3d9df200171b05599027c0b90730a258c1
+          path: regression-source
+          persist-credentials: false
+      - run: cp -n regression-source/recovery-manager/production/beu*.test.cjs recovery-manager/production/
+      - uses: actions/checkout@v4
+        with:
+          ref: fb9e2e67e3607fd48317ec11c98bd869539d096a
+          path: growth-regression
+          persist-credentials: false
+      - run: cp -n growth-regression/recovery-manager/production/{supplemental-growth,growth-trace-native}.test.cjs recovery-manager/production/
+      - run: node --check recovery-manager/production/candidate.js
+      - run: node --test recovery-manager/production/generator-armageddon.test.cjs recovery-manager/production/beu16.test.cjs recovery-manager/production/beu-power.test.cjs recovery-manager/production/beu-ep.test.cjs recovery-manager/production/beu-rg.test.cjs
+        env:
+          AD_CANDIDATE_FILE: ${{ github.workspace }}/recovery-manager/production/candidate.js
+      - uses: actions/checkout@v4
+        with:
+          repository: gyeol0710/antimatter-dimensions-endgame-korean
+          ref: 4e0f216870eb2551446e79f228b1f6ceacd4701d
+          path: korean-source
+          persist-credentials: false
+      - name: Install and verify pinned Decimal library
+        run: |
+          npm install --prefix "$RUNNER_TEMP/beu16-deps" --ignore-scripts --no-audit --no-fund --save-exact break_eternity.js@2.1.1
+          node -e 'const assert=require("node:assert/strict"),a=require(process.env.RUNNER_TEMP+"/beu16-deps/package-lock.json").packages["node_modules/break_eternity.js"],b=require("./korean-source/package-lock.json").packages["node_modules/break_eternity.js"];assert.equal(a.version,b.version);assert.equal(a.integrity,b.integrity)'
+      - name: Test actual Korean source purchase methods in isolated harness
+        run: node --test recovery-manager/production/beu16-native.test.cjs recovery-manager/production/beu-power-native.test.cjs recovery-manager/production/beu-ep-native.test.cjs recovery-manager/production/beu-rg-native.test.cjs recovery-manager/production/beu-chain-native.test.cjs recovery-manager/production/beu-second-native.test.cjs recovery-manager/production/supplemental-growth.test.cjs recovery-manager/production/growth-trace-native.test.cjs recovery-manager/production/generator-wait-native.test.cjs recovery-manager/production/late-shard-native.test.cjs
+        env:
+          AD_KOREAN_SOURCE: ${{ github.workspace }}/korean-source
+          AD_DECIMAL_PATH: ${{ runner.temp }}/beu16-deps/node_modules/break_eternity.js
