@@ -904,14 +904,6 @@ function verifyResetJournal(p,allowRecovery=false){const j=readResetJournal();re
  if(j.status==='pending'||j.cycle===key(p)||Number(p.endgames)<Number(j.after??j.before))throw Error('이전 자동 엔드게임 결과 확인 필요 · 보상 이력과 세이브 확인 후 수동 복구 (자동 재호출 차단)');
 }
 function resetRewardHistory(p){const h=p.records?.recentEndgames?.[0];return Array.isArray(h)?h.map(String):null;}
-function resetRewardAccounting(j,p){
- const out={};for(const [k,balance,expected] of [['CP','celestialPoints','expectedCP'],['DP','doomedParticles','expectedDP']]){
-   const prior=D(j['balance'+k]),after=D(p.endgame[balance]),gain=D(j[expected]),delta=after.sub(prior);
-   const visible=after.gt(prior),representable=prior.plus(gain).gt(prior);
-   out[k]={expected:String(gain),delta:String(delta),visible,classification:gain.eq(0)?'zero_expected':visible?'visible':representable?'unexpected_missing':'not_representable'};
- }
- return out;
-}
 function validResetResult(j,p){const after=Number(p?.endgames),history=resetRewardHistory(p);if(!Number.isFinite(after)||!(after>j.before)||!history||history.length<5||JSON.stringify(history)===JSON.stringify(j.previous)||!D(history[2]).gte(0)||!D(history[3]).gte(0)||!D(history[4]).gt(0)||Math.abs((after-j.before)-Number(history[4]))>Math.max(1e-9,Math.abs(after)*Number.EPSILON*4))return false;
  // Native history recalculates gains AFTER currency is added, so at the cap the recorded reward can be smaller than the preview.
  const cp=p.endgame?.celestialPoints,dp=p.endgame?.doomedParticles;
@@ -923,6 +915,14 @@ function validResetResult(j,p){const after=Number(p?.endgames),history=resetRewa
  if(j.expectedBEUSecond!=null){const v=secondLevels(p),e=j.expectedBEUSecond;if(!v||!Array.isArray(e)||e.length!==10||!secondLevels({breakEternityRebuyables:e})||Array.from({length:10},(_,i)=>i).some(i=>v[i]<e[i]))return false;}
  if(j.expectedIPUncap===true&&p.breakEternityUpgrades?.has?.('doubleIPUncap')!==true)return false;
  return cp!=null&&dp!=null&&D(cp).gte(D(j.balanceCP).plus(j.expectedCP))&&D(dp).gte(D(j.balanceDP).plus(j.expectedDP));
+}
+function resetRewardAccounting(j,p){
+ const out={};for(const [k,balance,expected] of [['CP','celestialPoints','expectedCP'],['DP','doomedParticles','expectedDP']]){
+   const prior=D(j['balance'+k]),after=D(p.endgame[balance]),gain=D(j[expected]),delta=after.sub(prior);
+   const visible=after.gt(prior),representable=prior.plus(gain).gt(prior);
+   out[k]={expected:String(gain),delta:String(delta),visible,classification:gain.eq(0)?'zero_expected':visible?'visible':representable?'unexpected_missing':'not_representable'};
+ }
+ return out;
 }
 function autoEndgame(){const p=game.player;if(!integrated.resetReady||integrated.error||integrated.paused)return false;
  if(!p||key(p)!==cycle||p!==ref||!safeNormal(p)||game.Pelle?.isDoomed!==true||game.isEndgameAvailable?.()!==true)return false;
