@@ -455,15 +455,16 @@ function supplementalRSAllowed(w,p){
  if(w.EndgameMilestone?.fasterGalaxies?.isReached!==true||typeof w.EndgameUpgrade!=='function'||typeof w.EndgameMastery!=='function')return false;
  const a=w.EndgameUpgrade(6),b=w.EndgameUpgrade(14);
  if(!a||!b||[a,b].some(u=>u.hasPlayerLock!==false||u.isLockingMechanics!==false))return false;
+ const stillPossible=u=>!(w.GalaxyGeneratorUpgrades?.RSMult?.boughtAmount>0&&u.isPossible===false);
  // Preserve both special unlock routes once the Endgame Upgrade system is available.
  const opened=w.EndgameMastery.endgameUpgrades?.isBought;
  if(opened!==false&&opened!==true)return false;
- if(opened&&[a,b].some(u=>u.isBought!==true&&u.isAvailableForPurchase!==true))return false;
+ if(opened&&[a,b].some(u=>stillPossible(u)&&u.isBought!==true&&u.isAvailableForPurchase!==true))return false;
  const rs=w.Currency?.realityShards?.value,gg=w.GalaxyGenerator?.galaxies;
  if(rs==null||gg==null)return false;
  // Do not spoil an imminent requirement even if its tab is not yet unlocked.
- if(a.isBought!==true&&a.isAvailableForPurchase!==true&&D(rs).gte('1e279'))return false;
- if(b.isBought!==true&&b.isAvailableForPurchase!==true&&D(gg).gte('1e39'))return false;
+ if(stillPossible(a)&&a.isBought!==true&&a.isAvailableForPurchase!==true&&D(rs).gte('1e279'))return false;
+ if(stillPossible(b)&&b.isBought!==true&&b.isAvailableForPurchase!==true&&D(gg).gte('1e39'))return false;
  return true;
 }
 function supplementalPostGrowth(w,p,allowRS=true){
@@ -1044,7 +1045,7 @@ function ee35Tick(w,p,now,protectedGuard=null){
    if(l?.cycle===cycle&&['setup','buy'].includes(l.phase))throw Error('이전 버전 미완료 구매 상태 확인 필요');
  }
  const journalKey=growthKey(p,slot),raw=localStorage.getItem(journalKey);
- const targetFor=levels=>secondTargetFromLevels(levels);
+ const targetFor=levels=>{const t=secondTargetFromLevels(levels);return t?.cost==='ee35'?t:null;};
  const token=t=>t.key+':'+t.level;
  const snapshotTarget=t=>({id:t.id,key:t.key,cost:t.cost,level:t.level,before:t.before});
  let j=raw===null?null:JSON.parse(raw);
@@ -1114,7 +1115,7 @@ function ee35Tick(w,p,now,protectedGuard=null){
    lastGrowth='안전 성장 · 초기 보강 저장';return true;
  }
  const t=targetFor(lv);
- let purchaseStatus='';
+ let purchaseStatus=lv[0]>=3?'ee35 보유 확인 · 성장 계속':'';
  if(t){
    const u=w.BreakEternityUpgrade?.[t.key];
    const native=u?.isRebuyable===true&&u.isAvailableForPurchase!==false&&typeof u?.purchase==='function'&&u.boughtAmount===t.before&&D(u.cost).eq(t.cost);
@@ -1314,8 +1315,8 @@ function monitorSave(){try{const S=game.GameSaveSerializer;if(typeof S?.serializ
 function performancePayload(){return {format:'AD integrated performance v4',version:AD_RECOVERY_SCRIPT_VERSION,source:SOURCE_VERSION,resetJournal,research:{...research,storageError:researchError,lastCollectionMs:researchCostMs},exportedAt:new Date().toISOString(),diagnostics:diagnostic,step1:integrated.step1?.log.exportData(),step2:integrated.step2?.log.exportData()};}
 function monitorNativeSave(){try{const S=game.GameStorage;if(typeof S?.canSave!=='function'||typeof S?.save!=='function')throw Error('게임 기본 저장 API 없음');if(!S.canSave())throw Error('게임이 현재 저장을 허용하지 않음');S.save(true);const raw=localStorage.getItem(S.localStorageKey);if(typeof raw!=='string'||!raw.startsWith('AntimatterDimensionsEndgameSavefileFormat')||!raw.endsWith('EndOfSavefile'))throw Error('기본 저장 데이터 확인 실패');const serializer=game.GameSaveSerializer;const root=serializer.deserialize(raw);const savedPlayer=root?.saves?root.saves[root.current]:root;if(!savedPlayer||String(savedPlayer.endgames)!==String(game.player.endgames)||serializer.serialize(savedPlayer)!==serializer.serialize(game.player))throw Error('기본 저장 데이터 전체 무결성 불일치');return {nativeSaveWritten:true,nativeSaveError:null};}catch(e){return {nativeSaveWritten:false,nativeSaveError:String(e?.message||e).slice(0,180)};}}
 function monitorBuild(event,full,nativeSave=null){const p=game.player;if(!p||!integrated.step1||!integrated.step2)return null;const doom=game.Pelle?.isDoomed===true,step=doom?integrated.step2:integrated.step1,raw=String(step?.detail()||'상태 확인');const status={at:new Date().toISOString(),endgames:String(p.endgames),cycle:key(p),doom,stage:lastGrowth||raw,paused:integrated.paused,error:integrated.error,eta:step?.log?.etaText?.(raw)||null,preRemainingMs:!doom&&pre&&!pre.done?Math.max(0,CFG.maxPreMs-preElapsed()):null,beuTarget:pre?.target??null,beuEtaMs:pre?.eta??null,resetStatus:resetJournal?.status??null,state:researchSnapshot(false),droppedEvents:monitorDropped};if(nativeSave){status.nativeSaveWritten=nativeSave.nativeSaveWritten;status.nativeSaveError=nativeSave.nativeSaveError;}const out={schema:1,version:'4.3',event,status};if(full){const s=monitorSave();out.save=s.save;status.saveError=s.saveError;try{out.performance=performancePayload();}catch(e){status.performanceError=String(e?.message||e).slice(0,180);}}return JSON.stringify(out);}
-function monitorEnqueue(event,full=true){if(window.__AD_EE35_TAB_GATE__!=='owner'||!monitorEnabled||offlineRecoveryWait())return;try{const nativeSave=(event==='manual_backup'||event==='after_reset'||(event==='heartbeat'&&full))?monitorNativeSave():null;const body=monitorBuild(event,full,nativeSave);if(!body)return;monitorQueue=monitorQueue.filter(x=>x.event!=='heartbeat');if(monitorQueue.length>=12){monitorQueue.shift();monitorDropped++;}monitorQueue.push({event,body,full,nativeSave});}catch(e){monitorState='수집 실패: '+String(e?.message||e).slice(0,100);}}
-function monitorFinish(id,result){const pending=monitorPending.get(id);if(!pending)return;monitorPending.delete(id);clearTimeout(pending.timer);monitorBusy=false;if(result?.ok===true&&result?.response?.ok===true){const i=monitorQueue.indexOf(pending.item);if(i>=0)monitorQueue.splice(i,1);const r=result.response;const now=new Date().toLocaleTimeString();const item=pending.item;if(r.saveWritten===true&&!r.saveError)monitorLastSaveAck=now;if(item.nativeSave?.nativeSaveWritten===true)monitorLastNativeAck=now;const recent=monitorLastSaveAck?' · 최근 세이브 '+monitorLastSaveAck:'';if(item.full){if(r.saveWritten!==true||r.performanceWritten!==true||r.saveError){monitorState='PC 전체 백업 미완료'+recent;monitorFull=-Infinity;}else if(item.nativeSave&&item.nativeSave.nativeSaveWritten!==true){monitorState='PC 외부 저장 완료 · 기본 저장 미확인 · '+now;monitorFull=-Infinity;}else{monitorState='PC 세이브·기록 저장 완료 · '+now+(item.nativeSave?' · 기본 저장 확인':'');}}else{monitorState='PC 상태 수신 · '+now+recent;}monitorRetryAt=0;}else{monitorState='PC 연결/저장 실패'+(result?.error?' · '+String(result.error).slice(0,60):'');monitorRetryAt=Date.now()+30000;}monitorSend();}
+function monitorEnqueue(event,full=true){if(window.__AD_EE35_TAB_GATE__!=='owner'||!monitorEnabled||offlineRecoveryWait())return;try{const nativeSave=(event==='manual_backup'||event==='after_reset'||(event==='heartbeat'&&full))?monitorNativeSave():null;const body=monitorBuild(event,full,nativeSave);if(!body)return;monitorQueue=monitorQueue.filter(x=>x.event!=='heartbeat');if(monitorQueue.length>=12){monitorQueue.shift();monitorDropped++;}const item={event,body,full,nativeSave};monitorQueue.push(item);return item;}catch(e){monitorState='수집 실패: '+String(e?.message||e).slice(0,100);}}
+function monitorFinish(id,result){const pending=monitorPending.get(id);if(!pending)return;monitorPending.delete(id);clearTimeout(pending.timer);monitorBusy=false;try{pending.item.armReceipt?.(result);}catch(_){}if(result?.ok===true&&result?.response?.ok===true){const i=monitorQueue.indexOf(pending.item);if(i>=0)monitorQueue.splice(i,1);const r=result.response;const now=new Date().toLocaleTimeString();const item=pending.item;if(r.saveWritten===true&&!r.saveError)monitorLastSaveAck=now;if(item.nativeSave?.nativeSaveWritten===true)monitorLastNativeAck=now;const recent=monitorLastSaveAck?' · 최근 세이브 '+monitorLastSaveAck:'';if(item.full){if(r.saveWritten!==true||r.performanceWritten!==true||r.saveError){monitorState='PC 전체 백업 미완료'+recent;monitorFull=-Infinity;}else if(item.nativeSave&&item.nativeSave.nativeSaveWritten!==true){monitorState='PC 외부 저장 완료 · 기본 저장 미확인 · '+now;monitorFull=-Infinity;}else{monitorState='PC 세이브·기록 저장 완료 · '+now+(item.nativeSave?' · 기본 저장 확인':'');}}else{monitorState='PC 상태 수신 · '+now+recent;}monitorRetryAt=0;}else{monitorState='PC 연결/저장 실패'+(result?.error?' · '+String(result.error).slice(0,60):'');monitorRetryAt=Date.now()+30000;}monitorSend();}
 window.addEventListener('message',event=>{const d=event.data;if(event.source!==window||event.origin!==location.origin||d?.source!=='AD_RECOVERY_MANAGER')return;if(d.type==='CONFIG_STATUS'){monitorEnabled=d.connected===true;monitorState=monitorEnabled?'PC 백업 연결됨':'PC 백업 미연결';}else if(d.type==='TELEMETRY_RESULT'&&typeof d.id==='string'){monitorFinish(d.id,d.result);}else if(d.type==='MANUAL_BACKUP'){monitorEnqueue('manual_backup',true);monitorSend();}});
 function monitorSend(){if(window.__AD_EE35_TAB_GATE__!=='owner'||offlineRecoveryWait()||!monitorEnabled||monitorBusy||!monitorQueue.length||Date.now()<monitorRetryAt)return;const item=monitorQueue[0],id=crypto.randomUUID();monitorBusy=true;const timer=setTimeout(()=>monitorFinish(id,{ok:false,error:'PC 응답 시간 초과'}),15000);monitorPending.set(id,{item,timer});window.postMessage({source:'AD_ENDGAME_V43',type:'TELEMETRY',id,body:item.body},location.origin);}
 function monitorTick(){if(window.__AD_EE35_TAB_GATE__!=='owner'||!game.player||offlineRecoveryWait())return;const now=Date.now();if(monitorEnabled&&now-monitorLast>=30000){monitorLast=now;const full=now-monitorFull>=300000||monitorQueue.some(x=>x.event==='heartbeat'&&x.full);if(full)monitorFull=now;monitorEnqueue('heartbeat',full);}monitorSend();}
@@ -1325,28 +1326,446 @@ const PANEL_PREF='AD-Integrated-v41-panel';let panelPref={collapsed:false,detail
 function storePanel(){try{localStorage.setItem(PANEL_PREF,JSON.stringify(panelPref));}catch(e){}}
 function fmtSecs(ms){if(!Number.isFinite(ms))return '계산 중';const sec=Math.max(0,Math.ceil(ms/1000));return Math.floor(sec/60)+'분 '+sec%60+'초';}
 function ui(){let el=document.getElementById('ad-integrated-control');if(!el){el=document.createElement('div');el.id='ad-integrated-control';el.style.cssText='position:fixed;right:16px;bottom:16px;z-index:2147483647;background:#202630;color:#e6edf3;padding:10px;border:1px solid #58a6ff;border-radius:8px;font:600 12px/1.5 sans-serif;width:310px;max-width:90vw;box-sizing:border-box;overflow-wrap:anywhere;';
- const head=document.createElement('div');head.id='ad41-head';head.style.cssText='display:flex;justify-content:space-between;cursor:move;touch-action:none;user-select:none;';const title=document.createElement('span');title.textContent='AD Endgame v4.3.22';head.appendChild(title);const collapse=document.createElement('button');collapse.id='ad41-collapse';collapse.type='button';collapse.addEventListener('click',()=>{panelPref.collapsed=!panelPref.collapsed;storePanel();ui();});head.appendChild(collapse);el.appendChild(head);
+ const head=document.createElement('div');head.id='ad41-head';head.style.cssText='display:flex;justify-content:space-between;cursor:move;touch-action:none;user-select:none;';const title=document.createElement('span');title.textContent='AD Endgame v4.3.29';title.setAttribute('title','ee35 전용 후보');head.appendChild(title);const collapse=document.createElement('button');collapse.id='ad41-collapse';collapse.type='button';collapse.addEventListener('click',()=>{panelPref.collapsed=!panelPref.collapsed;storePanel();ui();});head.appendChild(collapse);el.appendChild(head);
  const txt=document.createElement('div');txt.id='ad-integrated-status';txt.style.whiteSpace='pre-line';el.appendChild(txt);
  const body=document.createElement('div');body.id='ad41-body';el.appendChild(body);const more=document.createElement('button');more.id='ad41-more';more.type='button';more.addEventListener('click',()=>{panelPref.detail=!panelPref.detail;storePanel();ui();});body.appendChild(more);const detail=document.createElement('div');detail.id='ad41-detail';detail.style.cssText='white-space:pre-wrap;font-weight:400;max-height:210px;overflow:auto;margin:4px 0;';body.appendChild(detail);
  const controls=document.createElement('div');controls.style.cssText='display:flex;gap:5px;flex-wrap:wrap;margin-top:6px;';body.appendChild(controls);
+ const arm=document.createElement('button');arm.id='ad43-arm-once';arm.type='button';arm.textContent='ee35용 아마겟돈 1회 검토';arm.addEventListener('click',armAskOnce);controls.appendChild(arm);
+ const armText=document.createElement('div');armText.id='ad43-arm-state';body.appendChild(armText);
+ const shadow=document.createElement('div');shadow.id='ad43-arm-shadow';shadow.style.whiteSpace='pre-line';body.appendChild(shadow);
  for(const [id,label,fn] of [['ad41-pause','일시정지',()=>{if(offlineRecoveryWait()||integrated.error)return;if(integrated.paused)retry();else{integrated.paused=true;try{cleanup();record('manual_pause');}catch(e){fail(e?.message||e);}}ui();}],['ad41-export','성능 기록 TXT',exportAll],['ad41-retry','오류 재시도',()=>{retry();ui();}]]){const b=document.createElement('button');b.id=id;b.type='button';b.textContent=label;b.addEventListener('click',fn);controls.appendChild(b);}
  document.body.appendChild(el);let drag=null;head.addEventListener('pointerdown',e=>{if(e.target===collapse||e.button!==0)return;const rect=el.getBoundingClientRect();drag={dx:e.clientX-rect.left,dy:e.clientY-rect.top};head.setPointerCapture?.(e.pointerId);});head.addEventListener('pointermove',e=>{if(!drag)return;panelPref.x=Math.max(0,Math.min(innerWidth-el.offsetWidth,e.clientX-drag.dx));panelPref.y=Math.max(0,Math.min(innerHeight-el.offsetHeight,e.clientY-drag.dy));el.style.left=panelPref.x+'px';el.style.top=panelPref.y+'px';el.style.right='auto';el.style.bottom='auto';});for(const k of ['pointerup','pointercancel'])head.addEventListener(k,()=>{if(drag){drag=null;storePanel();}});
  }
  const $=id=>document.getElementById(id);const doomed=game.Pelle?.isDoomed===true,step=doomed?integrated.step2:integrated.step1,raw=String(step?.detail()||'상태 확인');const clean=raw.replace(/(?:총 )?남은 진행률 [0-9.]+%/g,'').replace(/—%/g,'준비 중').replace(/^[ ·|]+/,'').trim();const complete=doomed&&raw.includes('엔드게임 가능');const offlineWait=offlineRecoveryWait();const status=offlineWait?'오프라인 계산/게임 준비 대기':integrated.error?(integrated.error===EE35_LOW_REWARD&&lastGrowth.startsWith('일반 진입 차단 유지 · ')?lastGrowth:'검증 중지 · '+integrated.error):integrated.paused?'일시정지':lastGrowth.includes('구매·저장 완료')?lastGrowth:complete?'엔드게임 가능 · 자동 보상 확인':lastGrowth||(doomed?'': '스텝 1-A · ')+clean;
  const n=Number(String(game.player?.endgames)),milestones=[1,2,3,5,7,10,15,25,35,50,100,200,400,1000,1000000],next=milestones.find(x=>x>n);const eta=offlineWait||integrated.error||integrated.paused||complete||lastGrowth?'':step?.log?.etaText?.(raw)||'';
  const text=panelPref.collapsed&&!integrated.error?status+(eta?' | '+eta:''):'엔드게임 '+(Number.isFinite(n)?n:'—')+'회'+(next?' · 다음 '+next+'회':'')+'\n'+status+(eta?'\n'+eta:'')+(lastGrowth&&pre&&!pre.done?'\n추가 파밍 한도: '+fmtSecs(CFG.maxPreMs-preElapsed()):'')+(researchError?'\n기록 저장/수집 확인 필요':'')+'\nDrive: '+monitorState;
- $('ad-integrated-status').textContent=text;$('ad41-collapse').textContent=panelPref.collapsed?'+':'−';$('ad41-body').style.display=panelPref.collapsed&&!integrated.error?'none':'';$('ad41-more').textContent=panelPref.detail?'상세 정보 ▲':'상세 정보 ▼';$('ad41-detail').style.display=panelPref.detail?'':'none';$('ad41-pause').textContent=integrated.paused?'재개':'일시정지';$('ad41-pause').disabled=offlineWait||!!integrated.error;$('ad41-retry').disabled=offlineWait||integrated.error===EE35_LOW_REWARD;$('ad41-retry').style.display=integrated.error?'':'none';el.style.borderColor=integrated.error?'#ff7777':integrated.paused?'#e2b55c':'#58a6ff';
+ $('ad-integrated-status').textContent=text;
+ const mayRequestArm=doomed&&integrated.error===EE35_LOW_REWARD&&window.__AD_EE35_TAB_GATE__==='owner';
+ let armOpen=false;try{armOpen=mayRequestArm&&secondTarget(game.player)?.cost==='ee35'&&!readArmMarker(game.player);}catch(_){}
+ $('ad43-arm-once').hidden=!armOpen;$('ad43-arm-once').disabled=armBusy||offlineWait;
+ $('ad43-arm-shadow').textContent=mayRequestArm&&!offlineWait&&!armBusy&&!integrated.paused&&!ee35ProtectedFailure?armShadowText(game,game.player):'';
+ $('ad43-arm-state').textContent=mayRequestArm?armNotice:'';$('ad41-collapse').textContent=panelPref.collapsed?'+':'−';$('ad41-body').style.display=panelPref.collapsed&&!integrated.error?'none':'';$('ad41-more').textContent=panelPref.detail?'상세 정보 ▲':'상세 정보 ▼';$('ad41-detail').style.display=panelPref.detail?'':'none';$('ad41-pause').textContent=integrated.paused?'재개':'일시정지';$('ad41-pause').disabled=offlineWait||!!integrated.error;$('ad41-retry').disabled=offlineWait||integrated.error===EE35_LOW_REWARD;$('ad41-retry').style.display=integrated.error?'':'none';el.style.borderColor=integrated.error?'#ff7777':integrated.paused?'#e2b55c':'#58a6ff';
  if(panelPref.detail){const r=research.cycles.find(x=>x.key===cycle);const x=r?.last?.state;$('ad41-detail').textContent=['AM: '+(x?.AM??'계산 중'),'글리프: '+(x?.glyphs?.map(g=>g.type+' '+g.level).join(', ')||'—'),'슬롯: '+(x?.slots??'—'),'다음 BEU: '+(pre?.target??'—'),'비용: '+(pre?.goal??'—'),'예상 구매: '+fmtSecs(pre?.eta),'최근 판단: '+(pre?.reason??r?.decisions?.at(-1)?.reason??'—'),'기록 처리: '+researchCostMs.toFixed(1)+'ms'].join('\n');}
  if(Number.isFinite(panelPref.x)&&Number.isFinite(panelPref.y)&&typeof innerWidth==='number'){el.style.left=Math.max(0,Math.min(innerWidth-el.offsetWidth,panelPref.x))+'px';el.style.top=Math.max(0,Math.min(innerHeight-el.offsetHeight,panelPref.y))+'px';el.style.right='auto';el.style.bottom='auto';}
 }
 
+// Read-only live comparison. These are shard-budget projections, not AM completion evidence.
+const ARM_SHADOW_WINDOWS=Object.freeze([0,5,30,60,120]);
+let armShadow=null;
+function armShadowQuote(w,p,goal){
+ const S=w.GameStorage,P=w.Pelle,G=w.GalaxyGenerator,U=w.GalaxyGeneratorUpgrades?.RSMult;
+ const C=w.Currency?.realityShards,n=U?.boughtAmount,phase=p.celestials?.pelle?.galaxyGenerator?.phase;
+ if(p!==w.player||S?.saves?.[S.currentSlot]!==p||S.canSave()!==true||!goal||
+   p.disablePostReality!==false||w.DivinityMilestone?.firstDivine?.isReached!==false||
+   w.DivinityMilestone?.divineDimensions?.isReached!==false||
+   !w.DC?.E9E15||!D(w.Currency.antimatter.value).gte(w.DC.E9E15)||!D(p.antimatter).gte(w.DC.E9E15)||
+   !supplementalSafe(w,p)||!supplementalRSAllowed(w,p)||phase!==5||G?.isCapped!==false||
+   G.sacrificeActive!==false||P?.isDoomed!==true||P.hasGalaxyGenerator!==true||
+   w.Autobuyer?.endgame?.isActive!==false||w.Autobuyer?.armageddon?.isActive===true||
+   !['timeStudiesNoReset','keepEternityChallenges','dilationUpgradesNoReset','tachyonParticlesNoReset'].every(k=>w.PelleUpgrade?.[k]?.canBeApplied===true)||
+   !U||!C||U.currency!==C||U.isAvailableForPurchase===false||U.isCapped===true||!Number.isSafeInteger(n)||n<0||
+   typeof U.config?.effect!=='function')return null;
+ const target=w.BreakEternityUpgrade?.[goal.key];
+ if(!target||!D(target.cost).eq(goal.cost)||target.canBeBought!==false||D(w.Currency.antimatter.value).gte(goal.cost))return null;
+ const pool=D(C.value),stay=D(P.realityShardGainPerSecond),after=D(P.nextRealityShardGain);
+ if(![pool,stay,after].every(x=>x.isFinite())||pool.lt(0)||!stay.gt(0)||after.lt(stay))return null;
+ const costs=[];
+ // Runtime cost getter ignores a supplied level. Use the pinned Korean fork formula,
+ // and refuse the quote if its current native cost differs.
+ for(let i=0;i<32;i++){
+   const native=D('1e100').times(D('1e10').pow(n+i)),eff=D(U.config.effect(n+i)),next=D(U.config.effect(n+i+1));
+   if(!native.isFinite()||!native.gt(0)||!eff.isFinite()||!eff.gt(0)||!next.isFinite()||
+     !next.gte(eff.times(1.5))||(i===0&&!native.eq(U.cost))||(i>0&&!native.gt(costs.at(-1))))return null;
+   costs.push(native);
+ }
+ const quote=balance=>{
+   const budget=balance.times(0.01),floor=balance.times(0.99);
+   let spent=D(0),left=balance,count=0;
+   for(const c of costs){
+    const rest=left.sub(c);
+    if(spent.plus(c).gt(budget)||rest.lt(floor))break;
+    spent=spent.plus(c);left=rest;count++;
+   }
+   return count;
+ };
+ const canReset=P.canArmageddon===true&&D(P.remnantsGain).gt(0)&&after.gt(stay);
+ const rows=ARM_SHADOW_WINDOWS.map(t=>({
+   t,stay:quote(pool.plus(stay.times(t))),
+   now:canReset?quote(pool.plus(after.times(t))):null,
+   // Ten seconds of current production first, then reset at the *same* quoted future rate.
+   // This does not predict additional remnants earned while waiting, nor recovery or backup time.
+   wait:canReset&&t>=10?quote(pool.plus(stay.times(10)).plus(after.times(t-10))):null
+ }));
+ return {target:goal.cost,n,firstCost:String(costs[0]),stayRate:String(stay),afterRate:canReset?String(after):null,rows};
+}
+function armShadowText(w,p){
+ try{
+   const slot=w.GameStorage?.currentSlot,now=Date.now(),goal=secondTarget(p),tag=goal?.cost;
+   if(tag!=='ee35'){armShadow=null;return '';}
+   if(document.hidden||w.GameStorage?.saves?.[slot]!==p||w.DivinityMilestone?.firstDivine?.isReached!==false||
+     w.DivinityMilestone?.divineDimensions?.isReached!==false||w.Autobuyer?.armageddon?.isActive===true||
+     w.Autobuyer?.endgame?.isActive!==false||!supplementalSafe(w,p)||!supplementalRSAllowed(w,p)){
+     armShadow=null;return '';
+   }
+   if(!armShadow||armShadow.p!==p||armShadow.slot!==slot||armShadow.tag!==tag||armShadow.n!==w.GalaxyGeneratorUpgrades?.RSMult?.boughtAmount||
+     armShadow.enabled!==(w.Pelle?.canArmageddon===true)||armShadow.at>now||now-armShadow.at>=5000){
+     armShadow={p,slot,tag,at:now,n:w.GalaxyGeneratorUpgrades?.RSMult?.boughtAmount,enabled:w.Pelle?.canArmageddon===true,value:armShadowQuote(w,p,goal)};
+   }
+   if(!goal||w.BreakEternityUpgrade?.[goal.key]?.canBeBought===true||D(w.Currency.antimatter.value).gte(tag))return '';
+   const q=armShadow.value;if(!q)return '';
+   const line=q.rows.filter(r=>r.t===30||r.t===60).map(r=>r.t+' 생산초: '+r.stay+' / '+(r.now??'—')+' / '+(r.wait??'—')).join(' · ');
+   return '파편 강화 1% 예산 예상 단계 수 (유지 / 지금 / 10초 뒤): '+line+
+     '\n생산량: '+q.stayRate+' → '+(q.afterRate??'비교 불가')+'/생산초 · 한 차례 실제 구매 최대 8단계 · '+tag+' 구매 시간은 아님 · 자동 실행 안 함';
+ }catch(_){armShadow=null;return '';}
+}
+
+function assessArmageddon(w, p, decimal, milestone) {
+  const fail = reason => ({allowed:false,reason});
+  const D = decimal;
+  const ge = (a,b) => D(a).gte(b);
+  const store=w.GameStorage, P=w.Pelle, G=w.GalaxyGenerator, U=w.GalaxyGeneratorUpgrades?.RSMult;
+  const slot=store?.currentSlot;
+  if(p!==w.player||!Number.isSafeInteger(slot)||slot<0||slot>2||store?.saves?.[slot]!==p||store?.canSave?.()!==true)return fail('활성 세이브 슬롯이 안전하지 않음');
+  if(p.disablePostReality!==false||p.isGameEnd!==false||P?.isDoomed!==true||P?.hasGalaxyGenerator!==true||
+     P?.canArmageddon!==true||typeof P.armageddon!=='function'||p.dilation?.active!==true||
+     G?.isCapped!==false||G?.sacrificeActive!==false||p.celestials?.pelle?.galaxyGenerator?.phase!==5)return fail('펠레 후반 일반 성장 상태 아님');
+  if(w.Autobuyer?.endgame?.isActive!==false||w.Autobuyer?.armageddon?.isActive===true||
+     w.AutomatorBackend?.isOn!==false||w.Alpha?.isRunning!==false||
+     w.LHC?.voidRunning!==false||w.LHC?.nullifiedVoidRunning!==false||
+     p.endgame?.overcharge?.isRunning!==false||
+     ['normal','infinity','eternity'].some(k=>p.challenge?.[k]?.current)||
+     ['Teresa','Effarig','Enslaved','V','Ra','Laitela'].some(k=>w[k]?.isRunning!==false)||
+     w.ui?.$viewModel?.modal?.progressBar!==undefined)return fail('도전·자동화·오프라인 시뮬레이션 경계');
+  const keeps=['timeStudiesNoReset','keepEternityChallenges','dilationUpgradesNoReset','tachyonParticlesNoReset'];
+  if(!keeps.every(k=>w.PelleUpgrade?.[k]?.canBeApplied===true))return fail('아마겟돈 진행 보존 조건 미확인');
+  const C=w.Currency;
+  if(typeof milestone!=='string'||!/^ee\d+$/.test(milestone)||!w.DC?.E9E15||
+     !ge(C?.antimatter?.value,w.DC.E9E15)||ge(C.antimatter.value,milestone))return fail('현재 반물질 기반 목표 미확인 또는 즉시 구매 가능');
+  const remaining=D(milestone).log10().log10().sub(D(C.antimatter.value).log10().log10());
+  if(!remaining.isFinite()||!ge(remaining,0.5))return fail('현재 구매 목표가 가까워 초기화 보류');
+  if(w.EndgameMilestone?.fasterGalaxies?.isReached!==true||!U||U.currency!==C?.realityShards||!Number.isSafeInteger(U.boughtAmount)||
+     U.isAvailableForPurchase===false||typeof U.config?.effect!=='function')return fail('현실 파편 배율 구매 조건 미확인');
+  if(typeof w.EndgameUpgrade!=='function'||typeof w.EndgameMastery!=='function')return fail('잠금 조건 확인 불가');
+  if(!supplementalRSAllowed(w,p))return fail('영구 해금 조건 보호 중');
+  const count=Number(p.endgames);
+  const origin=[p.records?.gameCreatedTime,p.records?.fullGameCompletions].map(String).join(':');
+  const cycle=origin+':'+String(p.endgames);
+  if(!/^[0-9]+:[0-9]+:[0-9]+$/.test(cycle)||!Number.isSafeInteger(count)||count<400)return fail('세이브 회차 검증 실패');
+  const price=D(U.cost),effect=D(U.config.effect(U.boughtAmount)),nextEffect=D(U.config.effect(U.boughtAmount+1));
+  if(!price.isFinite()||!price.gt(0)||!effect.gt(0)||!ge(nextEffect,effect.times(1.5)))return fail('은하 생성 이득 근거 부족');
+  const hold=D(C.realityShards.value), rate=D(P.realityShardGainPerSecond), future=D(P.nextRealityShardGain);
+  const need=price.times(100);
+  if(ge(hold,need))return fail('아마겟돈 없이 1% 안에서 파편 강화 구매 가능');
+  if(!rate.isFinite()||!rate.gt(0)||!future.isFinite()||!ge(future,rate.times(10))||
+     ge(hold.plus(rate.times(600)),need)||!ge(hold.plus(future.times(600)),need))
+    return fail('파편 생산 차이로 리셋을 정당화하기 어려움');
+  const remnants=D(C.remnants.value), gain=D(P.remnantsGain);
+  // A positive gain need not double all prior Remnants. Other guards still require a real shard-upgrade advantage.
+  if(!remnants.isFinite()||remnants.lt(0)||!gain.isFinite()||!gain.gt(0))return fail('확인된 잔재 이득 부족');
+  return {allowed:true,cycle,slot,target:milestone,remnants:String(remnants),count:String(count),
+    saved: {cp:String(C.celestialPoints.value),dp:String(C.doomedParticles.value),rsm:U.boughtAmount},
+    price:String(price),rate:String(rate),future:String(future)};
+}
+
+
+// Each separately confirmed request owns a durable, non-reusable token. Only one unresolved action per slot.
+let armBusy=false,armBackupWaiting=false,armBackupInvalid=false,armNotice='',armPersistent=null,armDB=null,armRecoveryLookup=null;
+function armAttemptKey(scope,row) {
+ return row.seq===undefined?scope:scope+':attempt:'+row.seq;
+}
+function armSeq(row) {
+ const previous=row?.seq??0;
+ return Number.isSafeInteger(previous)&&previous>=0&&previous<Number.MAX_SAFE_INTEGER?previous+1:null;
+}
+function armKey(p=game.player,slot=game.GameStorage?.currentSlot){
+ return 'AD-Protected-Pelle-Armageddon-v1:'+JSON.stringify([key(p),slot]);
+}
+function readArmMarker(p=game.player){
+ const raw=localStorage.getItem(armKey(p));
+ if(raw===null)return null;
+ const row=JSON.parse(raw);
+ if(!row||row.cycle!==key(p)||row.slot!==game.GameStorage?.currentSlot||
+    !['intent','recover','done'].includes(row.phase)||!Array.isArray(row.levels)||row.levels.length!==10||
+    !row.levels.every(n=>Number.isSafeInteger(n)&&n>=1&&n<=10)||
+    typeof row.cp!=='string'||typeof row.dp!=='string'||!Number.isSafeInteger(row.rsm)||
+    typeof row.remnants!=='string'||!Number.isSafeInteger(row.at)||
+    (row.seq!==undefined&&(!Number.isSafeInteger(row.seq)||row.seq<1)))throw Error('아마겟돈 저장 기록 불일치');
+ return row;
+}
+function armWrite(p,row){
+ const k=armKey(p),raw=JSON.stringify(row);
+ localStorage.setItem(k,raw);
+ if(localStorage.getItem(k)!==raw)throw Error('아마겟돈 기록 저장 실패');
+}
+function getArmDB(){
+ if(!armDB)armDB=new Promise((resolve,reject)=>{
+   const q=game.indexedDB.open('AD-protected-armageddon-v1',1);
+   q.onupgradeneeded=()=>q.result.createObjectStore('runs');
+   q.onsuccess=()=>{q.result.onversionchange=()=>q.result.close();resolve(q.result);};
+   q.onerror=q.onblocked=()=>reject(Error('아마겟돈 기록 저장소 사용 불가'));
+ });
+ return armDB;
+}
+async function armSaveReceipt(id,row,newIntent=false){
+ const db=await getArmDB();
+ return new Promise(resolve=>{
+   const tx=db.transaction('runs','readwrite',{durability:'strict'});
+   if(tx.durability!=='strict'){tx.abort();resolve('storage');return;}
+   const bucket=tx.objectStore('runs');
+   const q=newIntent?bucket.add(row,id):bucket.put(row,id);
+   tx.oncomplete=()=>resolve('written');
+   tx.onabort=()=>resolve(q.error?.name==='ConstraintError'?'exists':'storage');
+ });
+}
+function armContinuity(p,row,minimum,verifySaved=false){
+ try{
+  if(p!==game.player||!secondMatches(game,p,row.levels)||game.GalaxyGeneratorUpgrades?.RSMult?.boughtAmount!==row.rsm||
+     String(game.Currency.celestialPoints.value)!==row.cp||String(game.Currency.doomedParticles.value)!==row.dp||
+     !D(game.Currency.remnants.value).gte(minimum))return false;
+  const fault=localStorage.getItem('AD-Integrated-v4-fault'),journal=localStorage.getItem(RESET_JOURNAL);
+  if(fault!==row.fault||journal!==row.journal)return false;
+  if(!verifySaved)return true;
+  const s=game.GameStorage,raw=localStorage.getItem(s.localStorageKey),reader=game.GameSaveSerializer;
+  if(typeof raw!=='string'||!raw)return false;
+  const root=reader.deserialize(raw),disk=root?.saves?.[row.slot];
+  return Boolean(root?.current===row.slot&&disk&&key(disk)===row.cycle&&
+    row.levels.every((v,i)=>disk.breakEternityRebuyables?.[i]===v)&&
+    String(D(disk.endgame?.celestialPoints))===row.cp&&String(D(disk.endgame?.doomedParticles))===row.dp&&
+    disk.celestials?.pelle?.rebuyables?.galaxyGeneratorRSMult===row.rsm&&D(disk.celestials?.pelle?.remnants).gte(minimum));
+ } catch(_){return false;}
+}
+function armNativeSnapshot(p){
+ const api=game.GameStorage,ser=game.GameSaveSerializer,slot=api?.currentSlot;
+ if(!Number.isSafeInteger(slot)||api?.saves?.[slot]!==p||game.player!==p||api.canSave()!==true)return null;
+ const verified=monitorNativeSave(),raw=localStorage.getItem(api.localStorageKey);
+ if(verified.nativeSaveWritten!==true||typeof raw!=='string'||raw!==ser.serialize({current:slot,saves:api.saves}))return null;
+ return raw;
+}
+function armBackupOnce(p,plan,remaining){
+ return new Promise(resolve=>{
+   if(!Number.isFinite(remaining)||remaining<250||!monitorEnabled||window.__AD_EE35_TAB_GATE__!=='owner'||offlineRecoveryWait()||
+      game.player!==p||game.GameStorage?.currentSlot!==plan.slot){resolve(null);return;}
+   const item=monitorEnqueue('manual_backup',true);
+   if(!item){resolve(null);return;}
+   const withdraw=()=>{const i=monitorQueue.indexOf(item);if(i>=0)monitorQueue.splice(i,1);};
+   const raw=localStorage.getItem(game.GameStorage.localStorageKey),ser=game.GameSaveSerializer;
+   try{
+    if(item.nativeSave?.nativeSaveWritten!==true){withdraw();resolve(null);return;}
+    const body=JSON.parse(item.body);
+    if(body.status?.cycle!==plan.cycle||typeof raw!=='string'||
+       raw!==ser.serialize({current:plan.slot,saves:game.GameStorage.saves})||
+       body.save!==ser.serialize(p)||!body.performance){withdraw();resolve(null);return;}
+   }catch(_){withdraw();resolve(null);return;}
+   const expires=Date.now()+remaining, expiresMono=performance.now()+remaining;
+   let ended=false;
+   const done=value=>{if(ended)return;ended=true;clearTimeout(timer);delete item.armReceipt;withdraw();resolve(value);};
+   const timer=setTimeout(()=>done(null),remaining);
+   item.armReceipt=result=>{
+     const r=result?.response;
+     done(Date.now()<=expires&&performance.now()<=expiresMono&&result?.ok===true&&r?.ok===true&&r.saveWritten===true&&r.performanceWritten===true&&
+          !r.saveError?{raw,at:Date.now(),cycle:plan.cycle,slot:plan.slot}:null);
+   };
+   monitorSend();
+ });
+}
+function armAllowedPlan(p=game.player){
+ try{
+   if(!p||p!==ref||key(p)!==cycle||!ee35ProtectedContext(game,p)||
+      window.__AD_EE35_TAB_GATE__!=='owner'||window.__AD_RECOVERY_PROTECTED_ACTIVATION_PENDING__!==undefined||
+      offlineRecoveryWait()||sessionStorage.getItem('AD_RECOVERY_TRIAL_HOLD')==='1'||readShardJournal()||!monitorEnabled)return {allowed:false,reason:'일반 진입 차단·저장·백업 상태 미확인'};
+   const marker=readArmMarker(p);
+   if((marker&&marker.phase!=='done')||armPersistent===armKey(p))return {allowed:false,reason:'아마겟돈 실행 또는 복구 기록 확인 필요'};
+   if(marker)return {allowed:false,reason:'이번 회차의 ee35용 아마겟돈은 이미 처리됨'};
+   if(armSeq(marker)===null)return {allowed:false,reason:'시도 번호 확인 불가'};
+   const run=JSON.parse(localStorage.getItem(growthKey(p,game.GameStorage.currentSlot))||'null');
+   if((run&&run.phase!=='run')||ee35FenceState?.phase==='writing'||ee35FenceState?.phase==='armed')
+     return {allowed:false,reason:'성장 구매가 아직 저장되지 않음'};
+   const lv=secondLevels(p),goal=secondTarget(p);
+   if(!lv||!secondMatches(game,p,lv)||goal?.cost!=='ee35')return {allowed:false,reason:'ee35는 이미 구매했거나 현재 확인된 목표가 아님'};
+   return {...assessArmageddon(game,p,D,goal.cost),seq:armSeq(marker)};
+ }catch(_){return {allowed:false,reason:'아마겟돈 안전 조건을 확인할 수 없음'};}
+}
+function armReadReceipt(id){
+ return getArmDB().then(db=>new Promise((resolve,reject)=>{
+   const q=db.transaction('runs','readonly').objectStore('runs').get(id);
+   q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error);
+ }));
+}
+function reconcileArmIntent(p,row){
+ const scope=armKey(p),id=armAttemptKey(scope,row);
+ if(armRecoveryLookup===id)return;
+ armRecoveryLookup=id;
+ void armReadReceipt(id).then(r=>{
+   const marker=readArmMarker(p);
+   if(game.player!==p||window.__AD_EE35_TAB_GATE__!=='owner'||armKey(p)!==scope||
+      !r||r.at!==row.at||r.cycle!==row.cycle||r.slot!==row.slot||r.seq!==row.seq||marker?.phase!=='intent'||marker.seq!==row.seq)return;
+   if(r.phase==='recover'&&typeof r.result==='string'&&r.result&&
+      typeof r.afterRemnants==='string'&&D(r.afterRemnants).gt(row.remnants)&&armContinuity(p,row,r.afterRemnants,true)){
+      armWrite(p,{...row,phase:'recover',afterRemnants:r.afterRemnants});
+   }else if(r.phase==='intent'&&typeof r.backup==='string'&&r.backup&&
+      localStorage.getItem(game.GameStorage.localStorageKey)===r.backup&&armContinuity(p,row,row.remnants,true)){
+      // The native disk is provably still the pre-action backup. Resume growth, never retry this intent.
+      armWrite(p,{...row,phase:'done'});armPersistent=null;armNotice='이전 아마겟돈 미확정 · 재실행 없이 성장 재개';
+   }
+ }).catch(()=>{ /* Missing or unreadable evidence cannot authorize recovery. */ });
+}
+function armBarrier(p=game.player){
+ if(armBusy&&armBackupWaiting){
+   const goal=secondTarget(p);
+   if(goal&&am().gte(goal.cost))armBackupInvalid=true;
+   return false;
+ }
+ if(armBusy){lastGrowth='일반 진입 차단 유지 · '+(armNotice||'아마겟돈 백업 확인 중');return true;}
+ let row;
+ try{row=readArmMarker(p);}catch(_){lastGrowth='일반 진입 차단 유지 · 아마겟돈 기록 확인 필요';return true;}
+ if(!row||row.phase==='done')return false;
+ integrated.resetReady=false;
+ if(row.phase==='intent'){
+   reconcileArmIntent(p,row);
+   lastGrowth='일반 진입 차단 유지 · 아마겟돈 결과 미확인 / 자동 재실행 차단';
+   return true;
+ }
+ if(!armContinuity(p,row,row.afterRemnants,true)||!game.DC?.E9E15||!am().gte(game.DC.E9E15)||
+    !D(p.antimatter).gte(game.DC.E9E15)||!game.Pelle.isDoomed||p.dilation?.active!==true||game.GameStorage.canSave()!==true){
+   lastGrowth='일반 진입 차단 유지 · 아마겟돈 후 반물질·저장 회복 대기';
+   return true;
+ }
+ try{armWrite(p,{...row,phase:'done'});armPersistent=null;armNotice='아마겟돈 완료 · 안전 성장 재개';return false;}
+ catch(_){lastGrowth='일반 진입 차단 유지 · 복구 기록 저장 실패';return true;}
+}
+function armReloadSafe(p){
+ if(armBusy)return false;
+ try{const row=readArmMarker(p);return !row||row.phase==='done';}catch(_){return false;}
+}
+// The ACK is for the exact disk snapshot. Only a monotonic, display-only
+// counter in the active in-memory slot may advance while that ACK is in flight.
+// The native player must never be modified by snapshot comparison.
+function armBackupBoundary(ser, captured, disk, slot, saves) {
+ try {
+  if(typeof captured!=='string'||!captured||captured!==disk||!Number.isSafeInteger(slot)||slot<0||slot>2||!saves?.[slot])return null;
+  const current={current:slot,saves}, active=saves[slot], before=ser.deserialize(captured);
+  if(before?.current!==slot)return null;
+  const b=before.saves?.[slot]?.news?.totalSeen,c=active.news?.totalSeen;
+  if(ser.serialize(current)===captured)return {news:null};
+  if(!Number.isSafeInteger(b)||b<0||!Number.isSafeInteger(c)||c<=b)return null;
+  const masked={...active,news:{...active.news,totalSeen:b}};
+  return ser.serialize({current:slot,saves:{...saves,[slot]:masked}})===captured?{news:c}:null;
+ } catch(_){return null;}
+}
+
+function armReceiptBoundary(receipt){
+ const api=game.GameStorage;
+ return receipt&&receipt.slot===api?.currentSlot&&
+   armBackupBoundary(game.GameSaveSerializer,receipt.raw,localStorage.getItem(api.localStorageKey),api.currentSlot,api.saves);
+}
+// Only normal forward progress in the same live slot may request a new backup.
+// This never treats a stale receipt as consent to reset.
+function armRefreshable(p,receipt){
+ try{
+   const api=game.GameStorage,ser=game.GameSaveSerializer,slot=api.currentSlot;
+   const before=ser.deserialize(receipt.raw),disk=ser.deserialize(localStorage.getItem(api.localStorageKey));
+   const old=before?.saves?.[slot],saved=disk?.saves?.[slot];
+   if(receipt.slot!==slot||before?.current!==slot||disk?.current!==slot||api.saves?.[slot]!==p||
+     !old||!saved||key(old)!==receipt.cycle||key(saved)!==receipt.cycle||key(p)!==receipt.cycle)return false;
+   for(const other of new Set([...Object.keys(before.saves),...Object.keys(disk.saves),...Object.keys(api.saves)])){
+     if(other===String(slot))continue;
+     const clone=(x)=>ser.serialize({save:x?.[other]??null});
+     if(clone(before.saves)!==clone(disk.saves)||clone(before.saves)!==clone(api.saves))return false;
+   }
+   const clock=p.lastUpdate, a=D(old.antimatter),b=D(saved.antimatter),c=D(p.antimatter);
+   return Number.isSafeInteger(old.lastUpdate)&&Number.isSafeInteger(saved.lastUpdate)&&Number.isSafeInteger(clock)&&
+     saved.lastUpdate>=old.lastUpdate&&clock>=saved.lastUpdate&&clock>old.lastUpdate&&
+     a.isFinite()&&b.isFinite()&&c.isFinite()&&b.gte(a)&&c.gte(b);
+ }catch(_){return false;}
+}
+async function armBackupFresh(p,plan,same,started,startedMono,within){
+ for(let n=1;n<=3;n++){
+   if(armBackupInvalid)throw Error('목표 구매 우선 · 백업 요청 취소');
+   if(!within()||!same())throw Error('전체 백업 응답 또는 활성 슬롯 검증 실패');
+   const remaining=18000-Math.max(Date.now()-started,performance.now()-startedMono);
+   const receipt=await armBackupOnce(p,plan,remaining);
+   if(armBackupInvalid)throw Error('목표 구매 우선 · 백업 요청 취소');
+   if(!receipt||!within()||!same())throw Error('전체 백업 응답 또는 활성 슬롯 검증 실패');
+   if(armReceiptBoundary(receipt))return receipt;
+   if(n===3||!armRefreshable(p,receipt))throw Error('최신 세이브 백업 미확인 · 성장 계속');
+   armNotice='성장분 포함한 최신 백업 재확인 · '+(n+1)+'/3';
+ }
+ throw Error('최신 세이브 백업 미확인 · 성장 계속');
+}
+
+function armAskOnce(event){
+ if(event?.isTrusted!==true||armBusy)return;
+ const p=game.player,plan=armAllowedPlan(p);
+ if(!plan.allowed){armNotice=plan.reason;ui();return;}
+ if(!window.confirm('아마겟돈을 실행할까요? ee35 구매를 위한 1회 요청입니다. 반물질은 초기화되며, 목표 구매가 빨라진다는 보장은 없습니다. 최신 전체 백업이 확인되고 구매 조건이 그대로일 때만 실행합니다.'))return;
+ void armExecuteOnce(p,plan);
+}
+async function armExecuteOnce(p,plan,freshEvidence=null){
+ if(armBusy)return;
+ armBusy=true;armNotice='아마겟돈 전 전체 백업 대기';publishRecoveryHealth();ui();
+ let id=null,intent=false,destructive=false;const scope=armKey(p);
+ try{
+   const row={cycle:plan.cycle,slot:plan.slot,seq:plan.seq,at:Date.now(),phase:'intent',remnants:plan.remnants,
+      cp:plan.saved.cp,dp:plan.saved.dp,rsm:plan.saved.rsm,levels:secondLevels(p),
+      fault:localStorage.getItem('AD-Integrated-v4-fault'),journal:localStorage.getItem(RESET_JOURNAL)};
+   const same=()=>{
+     const fresh=armAllowedPlan(p);
+     return (!freshEvidence||freshEvidence())&&fresh.allowed&&fresh.cycle===plan.cycle&&fresh.slot===plan.slot&&fresh.target===plan.target&&
+       fresh.remnants===plan.remnants&&fresh.seq===plan.seq&&armContinuity(p,row,row.remnants);
+   };
+   if(!same())throw Error('백업 전 안전 조건 변경');
+   armBackupInvalid=false;armBackupWaiting=true;
+   const started=Date.now(),startedMono=performance.now();
+   const within=()=>Date.now()>=started&&Date.now()-started<18000&&performance.now()-startedMono<18000;
+   const receipt=await armBackupFresh(p,plan,same,started,startedMono,within);
+   armBackupWaiting=false;
+   const boundary=()=>armReceiptBoundary(receipt);
+   if(!within()||!boundary()||!same())throw Error('전체 백업 응답 또는 활성 슬롯 검증 실패');
+   id=armAttemptKey(scope,row);
+   const outcome=await armSaveReceipt(id,{...row,backup:receipt.raw,backupAt:receipt.at},true);
+   if(outcome!=='written'){
+      if(outcome==='exists')armPersistent=scope;
+      throw Error(outcome==='exists'?'이미 실행 기록이 있어 재실행하지 않음':'실행 의도 저장 실패');
+   }
+   intent=true;
+   const finalBoundary=boundary();
+   if(!finalBoundary||!same()||!within()||Date.now()-receipt.at>18000){
+     // The attempt token was reserved but the native action was never called.
+     // Retire only if still observing the exact owning slot; otherwise fail closed.
+     if(game.player===p&&armKey(p)===scope&&window.__AD_EE35_TAB_GATE__==='owner'&&
+        await armSaveReceipt(id,{...row,phase:'cancelled'})==='written'&&
+        game.player===p&&armKey(p)===scope&&window.__AD_EE35_TAB_GATE__==='owner'){
+       armWrite(p,{...row,phase:'done'});intent=false;
+     }
+     throw Error('실행 직전 안전 조건 변경');
+   }
+   armWrite(p,row);armPersistent=scope;
+   destructive=true;
+   game.Pelle.armageddon(true);
+   const current=game.player,afterRemnants=String(game.Currency.remnants.value);
+   if(key(current)!==row.cycle||game.GameStorage?.currentSlot!==row.slot||
+      (finalBoundary.news!==null&&current.news?.totalSeen!==finalBoundary.news)||
+      !D(afterRemnants).gt(row.remnants)||!armContinuity(current,row,afterRemnants))
+      throw Error('아마겟돈 결과 또는 일반 진입 차단 확인 실패');
+   const raw=armNativeSnapshot(current);
+   if(!raw||(finalBoundary.news!==null&&game.GameSaveSerializer.deserialize(raw)?.saves?.[row.slot]?.news?.totalSeen!==finalBoundary.news)||!armContinuity(current,row,afterRemnants,true))throw Error('아마겟돈 직후 전체 저장 확인 실패');
+   const next={...row,phase:'recover',afterRemnants};
+   if(await armSaveReceipt(id,{...next,backup:receipt.raw,backupAt:receipt.at,result:raw})!=='written')
+      throw Error('아마겟돈 결과 기록 저장 실패');
+   if(window.__AD_EE35_TAB_GATE__!=='owner'||game.player!==current||!armContinuity(current,row,afterRemnants,true))
+     throw Error('결과 저장 후 게임 상태 변경 · 자동 재실행 차단');
+   armWrite(current,next);
+   armNotice='아마겟돈 1회 실행 · 반물질 회복 대기';
+ }catch(e){
+   if((intent||destructive)&&id)armPersistent=scope;
+   armNotice=String(e?.message??e).slice(0,120)+(intent?' · 재시도 차단':'');
+ }finally{armBackupWaiting=false;armBusy=false;publishRecoveryHealth();ui();}
+}
+
 function offlineRecoveryWait(){const S=game.GameStorage;return typeof S?.canSave!=='function'||game.ui?.$viewModel?.modal?.progressBar!==undefined||(!S.canSave()&&S.canSave(true));}
-function run(){if(window.__AD_EE35_TAB_GATE__!=='owner'){integrated.resetReady=false;return;}if(busy||!integrated.step1||!integrated.step2)return;busy=true;try{if(offlineRecoveryWait())return;const p=game.player;if(!p)return;const k=key(p);if(p!==ref||k!==cycle){owned=[];ref=p;cycle=k;pre=post=null;integrated.preReady=false;integrated.error=null;try{const f=JSON.parse(localStorage.getItem('AD-Integrated-v4-fault')||'null');if(f?.cycle===cycle)integrated.error=String(f.message);}catch(e){}lastGrowth='';lastSampleAt=-Infinity;lastResearchStage='';record('cycle_observed');}if(integrated.paused)return;if(integrated.error){ee35ProtectedTick(game,p);return;}
- if(resetCheckedCycle!==k){verifyResetJournal(p);resetCheckedCycle=k;}integrated.resetReady=false;
- if(safeNormal(p)&&game.Autobuyer?.endgame?.isActive===true){game.Autobuyer.endgame.isActive=false;if(game.Autobuyer.endgame.isActive!==false)throw Error('엔드게임 자동 초기화 해제 실패');record('native_endgame_autobuyer_disabled');}
- if(game.Pelle?.isDoomed===true){releasePre();lastGrowth='';integrated.step1.tick();integrated.step2.tick();const f=integrated.step2.fault();if(f){fail(f);return;}if(integrated.resetReady)autoEndgame();return;}
- integrated.step1.tick();const f=integrated.step1.fault();if(f){fail(f);return;}if(integrated.step1.ready()){preTick();}else {integrated.preReady=false;releasePre();}
- integrated.step2.tick();const f2=integrated.step2.fault();if(f2)fail(f2);
+function run(){if(window.__AD_EE35_TAB_GATE__!=='owner'){integrated.resetReady=false;return;}if(busy||!integrated.step1||!integrated.step2)return;busy=true;try{if(offlineRecoveryWait())return;const p=game.player;if(!p)return;const k=key(p);if(p!==ref||k!==cycle){owned=[];ref=p;cycle=k;pre=post=null;integrated.preReady=false;integrated.error=null;try{const f=JSON.parse(localStorage.getItem('AD-Integrated-v4-fault')||'null');if(f?.cycle===cycle)integrated.error=String(f.message);}catch(e){}lastGrowth='';lastSampleAt=-Infinity;lastResearchStage='';record('cycle_observed');}integrated.resetReady=false;if(integrated.paused||armBarrier(p))return;
+ if(integrated.error!==EE35_LOW_REWARD){lastGrowth='ee35 전용 · 확인된 보호 저장 상태 대기';return;}
+ ee35ProtectedTick(game,p);
  }catch(e){console.error('[AD v4.3]',e);try{cleanup();}catch(clean){console.error('[AD cleanup]',clean);}fail(e?.message||e);}finally{busy=false;try{if(!offlineRecoveryWait()&&!integrated.paused&&game.player&&key(game.player)===cycle)observeResearch();ui();}catch(e){console.error('[AD UI]',e);}}}
     function createPerformanceLog(game, step, version) {
         const storageKey='AD-Endgame-Performance-v1-step'+step;
@@ -4896,7 +5315,7 @@ function run(){if(window.__AD_EE35_TAB_GATE__!=='owner'){integrated.resetReady=f
 
 // Independent recovery health signal. This reports runtime readiness, not game-strategy correctness.
 const AD_RECOVERY_HEALTH_KEY='__AD_RECOVERY_HEALTH_V1__';
-const AD_RECOVERY_SCRIPT_VERSION='4.3.22';
+const AD_RECOVERY_SCRIPT_VERSION='4.3.29';
 const AD_RECOVERY_TRIAL_HOLD=(()=>{try{return sessionStorage.getItem('AD_RECOVERY_TRIAL_HOLD')==='1';}catch(e){return false;}})();
 const adRecoveryStartedAt=Date.now();
 let adRecoveryReadySamples=0;
@@ -4926,7 +5345,7 @@ function publishRecoveryHealth(){
       (!integrated.error||(expectedHold&&integrated.error===EE35_LOW_REWARD))&&
       (raw===null||(phase?.cycle===key(p)&&phase.slot===slot&&phase.v===2&&phase.phase==='run'));
   }catch(e){ /* Unreadable markers are never safe to reload. */ }
-  const safeToReload=window.__AD_EE35_TAB_GATE__==='owner'&&ready&&nativeSaveAllowed&&!busy&&!integrated.paused&&ee35CheckpointSafe&&durableResetStatus!=='pending'&&durableResetStatus!=='unknown'&&noChallenges&&noCelestialRuns&&game.AutomatorBackend?.isOn!==true&&game.Alpha?.isRunning!==true&&game.LHC?.voidRunning!==true&&game.LHC?.nullifiedVoidRunning!==true;
+  const safeToReload=window.__AD_EE35_TAB_GATE__==='owner'&&ready&&nativeSaveAllowed&&!busy&&!integrated.paused&&ee35CheckpointSafe&&armReloadSafe(p)&&durableResetStatus!=='pending'&&durableResetStatus!=='unknown'&&noChallenges&&noCelestialRuns&&game.AutomatorBackend?.isOn!==true&&game.Alpha?.isRunning!==true&&game.LHC?.voidRunning!==true&&game.LHC?.nullifiedVoidRunning!==true;
   const health={schema:1,scriptVersion:AD_RECOVERY_SCRIPT_VERSION,ready,bootReady:adRecoveryReadySamples>=30,readySamples:adRecoveryReadySamples,trialHold:AD_RECOVERY_TRIAL_HOLD,at:Date.now(),uptimeMs:Date.now()-adRecoveryStartedAt,endgames:p?String(p.endgames):null,cycle:p?key(p):null,doomed:game.Pelle?.isDoomed===true,busy,paused:integrated.paused===true,automationError:integrated.error?String(integrated.error).slice(0,180):null,resetStatus:durableResetStatus,nativeSaveAllowed,safeToReload};
   game[AD_RECOVERY_HEALTH_KEY]=health;
   window.postMessage({source:'AD_ENDGAME_V43',type:'HEALTH',health},location.origin);
