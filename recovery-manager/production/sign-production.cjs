@@ -21,7 +21,7 @@ if(fs.existsSync(manifest)){
  if(p.channel!=='production'||compare(version,p.version)<0)throw Error('Refusing downgrade');
  if(compare(version,p.version)===0){if(p.sha256!==sha256||!fs.existsSync(out))throw Error('Existing release inconsistent');console.log('Release already published');process.exit(0);}
 }
-const payload={schema:1,channel:'production',version,scriptUrl:`https://raw.githubusercontent.com/apslal/AD-Endgame-Automation/ad-production/recovery-manager/releases/ad-endgame-v${version}.js`,sha256,minimumManagerVersion:'0.3.1',releaseNotes:'AD Korean Endgame production release.'};
+const payload={schema:1,channel:'production',version,scriptUrl:`https://raw.githubusercontent.com/apslal/AD-Endgame-Automation/ad-production/recovery-manager/releases/ad-endgame-v${version}.js`,sha256,minimumManagerVersion:'0.3.4',releaseNotes:'AD Korean Endgame production release.'};
 const signature=crypto.sign('sha256',Buffer.from(canonicalize(payload)),{key,dsaEncoding:'ieee-p1363'}).toString('base64');
 if(!crypto.verify('sha256',Buffer.from(canonicalize(payload)),{key:crypto.createPublicKey(key),dsaEncoding:'ieee-p1363'},Buffer.from(signature,'base64')))throw Error('Signature self-check failed');
 fs.mkdirSync(releases,{recursive:true});fs.writeFileSync(out,raw);fs.writeFileSync(manifest,JSON.stringify({payload,signature},null,2)+'\n');console.log('Prepared production release '+version+' '+sha256);
