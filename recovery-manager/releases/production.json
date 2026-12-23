@@ -2,11 +2,11 @@
   "payload": {
     "schema": 1,
     "channel": "production",
-    "version": "4.3.29",
-    "scriptUrl": "https://raw.githubusercontent.com/apslal/AD-Endgame-Automation/ad-production/recovery-manager/releases/ad-endgame-v4.3.29.js",
-    "sha256": "1f13870dff455da86c685de9923f47c57d2ef4c5a617d35dd00727338f871130",
+    "version": "4.3.33",
+    "scriptUrl": "https://raw.githubusercontent.com/apslal/AD-Endgame-Automation/ad-production/recovery-manager/releases/ad-endgame-v4.3.33.js",
+    "sha256": "f9de1f8499a08e3a51fc8ed21df0013364e7db9ee4fe2d276d32347e4d7a43ce",
     "minimumManagerVersion": "0.3.4",
     "releaseNotes": "AD Korean Endgame production release."
   },
-  "signature": "d3vVHzvA5a85U1ea2nJSA/awEmx//eLNiGeMakIQ7Uddyuv39+gifkqqFsbv4wxRwaeDvwmKFgDuGVn62Q4u/g=="
+  "signature": "VkoT+q1kGlWp7UuQArG7ZmhbQhGIYU0N6GQ+Qa/7AE+Ml5fWYy1TLimgVlngfatjTR2/TlLes5YbNAhgmN+SGw=="
 }
