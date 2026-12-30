@@ -23,7 +23,11 @@ const offlineResume=code.slice(code.indexOf('function offlineRecoveryWait('),cod
 function makeResume({count=101,current=100,marker=25,ready=true,hard=true,init=true,complete=true,running=true,dimension=0,fully=true,glyph=true,bought=true,other=false,doom=false,limited=false,baseline=100,actual=200,cycles=1,missing=false}={}){
  const saved={count,baseline:{power:baseline},cycles,ready,hardStarted:hard,laitelaInitialized:init,iuRun:{id:marker}};
  const ctx={win:{player:{records:{gameCreatedTime:123,fullGameCompletions:0},endgames:119,realities:current,disablePostReality:limited},Laitela:{isRunning:running,maxAllowedDimension:dimension,isFullyDestabilized:fully},Pelle:{isDoomed:doom},...Object.fromEntries(['Teresa','Effarig','Enslaved','V','Ra','Alpha'].map(k=>[k,{isRunning:k==='Ra'&&other}]))},post:{},STATE:{warnings:{}},checkpointKey:null,iu15OwnershipKey:null,lastCheckpoint:'',getNum:Number,BASE_TYPES:['power'],SINGULARITY_CONDENSE_LIMIT:100,sacValue:()=>actual,missingSac:()=>[],hardComplete:()=>complete,iuFinalGlyphs:()=>glyph,imaginaryUpgrade:()=>({isBought:bought}),resetPostClock(){},localStorage:{getItem(k){return k.endsWith('iu15-lock-owned')||missing?null:JSON.stringify(saved)},removeItem(){}}};
- vm.createContext(ctx);vm.runInContext(patchResume,ctx);ctx.loadPostCheckpoint();return ctx.post;
+ vm.createContext(ctx);
+ // Load the candidate's actual helper, when present. Older signed versions do not need it.
+ const countHelper=code.split('const sandboxLab=')[0].match(/function validNativeEndgameCount\(n\)\{[^{}]+\}/g);
+ if(countHelper){assert.ok(countHelper.every(h=>h===countHelper[0]),'Conflicting native count helper definitions');vm.runInContext(countHelper[0],ctx);}
+ vm.runInContext(patchResume,ctx);ctx.loadPostCheckpoint();return ctx.post;
 }
 test('IU55 ownership survives native save count lag with corroborating game state',()=>{const p=makeResume();assert.equal(p.hardStarted,true);assert.equal(p.iuRun.id,25);assert.equal(p.lastObserved,100);});
 test('normal valid checkpoint is preserved',()=>{const p=makeResume({count:100});assert.equal(p.iuRun.id,25);});
