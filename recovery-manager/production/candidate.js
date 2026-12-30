@@ -4449,10 +4449,34 @@ function p90HighTwoMasteryOK(w,j,storage){
 // triggers entry; starts only from a verified ordinary paid native receipt.
 const AD_MIN_RECOVERY=Object.freeze({cpLevel:45,dpLevel:45,baseCP:25,baseDP:25,ggLevel:19,baseFree:69,free:109,masteries:Object.freeze([11,22,32,42,53,52,61,71,81,91,101,111,112,122,131,141,151,161,171]),masteryCost:89,permanentCost:20,evidence:'native-min-563-verified-recovery-v1'});
 function p0MinRecoveryKey(w,j){return p0LaneKey(w,j,'min-recovery');}
+// Isolated future-profile review: exact known costly offers are DEFERRED,
+// never purchased. Unknown offers and incompatible profiles still block.
+function p0FutureDeferredOfferSet(w,j,dp){
+ try{
+  if(!Array.isArray(dp)||new Set(dp.map(f=>f.group+':'+f.id)).size!==dp.length)return null;
+  const base=dp.filter(f=>p89HighOfferKnown(w,f)),extra=dp.filter(f=>!p89HighOfferKnown(w,f));
+  if(base.length!==12||!P89_HIGH_OFFERS.every(([g,id])=>base.some(f=>f.group===g&&f.id===id)))return null;
+  if(!extra.length)return {extra:0};
+  const D=x=>p0D(w,x),cp=D(j.paidAfter.cp),wallet=D(j.paidAfter.dp);
+  if(cp.lt('1e50')||cp.gte('1e52')||wallet.lt('1e50')||wallet.gte('1e52'))return null;
+  const a=[['PelleDestructionUpgrade',43],['PelleDestructionUpgrade',44],['PelleDestructionUpgrade',45],['PelleRealityUpgrade',17],['PelleRealityUpgrade',18],['PelleRealityUpgrade',19],['PellePerkUpgrade',28]];
+  const b=[5,6,7,8,9].map(id=>['PelleImaginaryUpgrade',id]);
+  const set=extra.length===7?a:extra.length===12?[...a,...b]:null;
+  if(!set||!set.every(([g,id])=>extra.some(f=>f.group===g&&f.id===id&&p0Cost(w,f).eq(g==='PelleImaginaryUpgrade'?'1e51':'1e50'))))return null;
+  return {extra:extra.length};
+ }catch(_){return null;}
+}
+function p0FutureDeferredTeresa(w,j,dp,q,floor){
+ try{
+  const D=x=>p0D(w,x),u=w.PerkShopUpgrade.addCharges,paid=D(j.paidAfter.cp);
+  if(paid.lt('1e50')||paid.gte('1e52')||u.boughtAmount!==4||w.Teresa.totalCharges!==4||!D(u.cost).eq('1e50')||!D(u.cost).gt(paid.times(.01)))return false;
+  return p0MinRecoveryProfile(w,j,dp,q,floor)!==null;
+ }catch(_){return false;}
+}
 function p0MinRecoveryProfile(w,j,dp,q,floor){
  try{
   if(!j?.p67Before?.respec||!roadmapPaidRecoveryContext(w,w.player,j,D)||!p89HighBaseOK(w,j)||!q||q.pending||q.receipts.length<58||
-     !dp||dp.length!==12||new Set(dp.map(f=>f.group+':'+f.id)).size!==12||!dp.every(f=>p89HighOfferKnown(w,f)))return null;
+     !p0FutureDeferredOfferSet(w,j,dp))return null;
   const prefix=q.receipts.slice(0,58),r=prefix.at(-1)?.after,m=AD_MIN_RECOVERY;
   if(prefix.some(x=>x.committed!==true)||prefix.filter(x=>x.offer.kind==='dp'&&p0ApprovedDP(w,x.offer)).length!==55||
      new Set(prefix.filter(x=>x.offer.kind==='dp').map(x=>x.offer.group+':'+x.offer.id)).size!==55||
@@ -5589,7 +5613,7 @@ function p0Allocation(w,p,j,storage=localStorage){
   const dp=p0DPList(w),priority=dp.find(f=>p0ApprovedDP(w,f));
   if(priority){if(!p0Transact(w,k,priority,guard,floor,storage))p0Notice('우선 DP 보존 한도 대기');else p0Notice('DP 우선 성장 강화');return true;}
   const teresa={kind:'teresa',currency:'cp'};
-  if(p0OfferLive(w,teresa)){
+  if(p0OfferLive(w,teresa)&&!p0FutureDeferredTeresa(w,j,dp,q,floor)){
    if(p0Cost(w,teresa).gt(p0D(w,j.paidAfter.cp).times(.01))||!p0Transact(w,k,teresa,guard,floor,storage)){p0Notice('테레사 우선 비용 검토');return true;}
    p0Notice('테레사 충전 슬롯 구매');return true;
   }
@@ -6071,7 +6095,7 @@ const PANEL_PREF='AD-Integrated-v41-panel';let panelPref={collapsed:false,detail
 function storePanel(){try{localStorage.setItem(PANEL_PREF,JSON.stringify(panelPref));}catch(e){}}
 function fmtSecs(ms){if(!Number.isFinite(ms))return '계산 중';const sec=Math.max(0,Math.ceil(ms/1000));return Math.floor(sec/60)+'분 '+sec%60+'초';}
 function ui(){let el=document.getElementById('ad-integrated-control');if(!el){el=document.createElement('div');el.id='ad-integrated-control';el.style.cssText='position:fixed;right:16px;bottom:16px;z-index:2147483647;background:#202630;color:#e6edf3;padding:10px;border:1px solid #58a6ff;border-radius:8px;font:600 12px/1.5 sans-serif;width:310px;max-width:90vw;box-sizing:border-box;overflow-wrap:anywhere;';
- const head=document.createElement('div');head.id='ad41-head';head.style.cssText='display:flex;justify-content:space-between;cursor:move;touch-action:none;user-select:none;';const title=document.createElement('span');title.textContent='AD Endgame v4.3.42';title.setAttribute('title','자동 성장 · 이득 기반 아마겟돈');head.appendChild(title);const collapse=document.createElement('button');collapse.id='ad41-collapse';collapse.type='button';collapse.addEventListener('click',()=>{panelPref.collapsed=!panelPref.collapsed;storePanel();ui();});head.appendChild(collapse);el.appendChild(head);
+ const head=document.createElement('div');head.id='ad41-head';head.style.cssText='display:flex;justify-content:space-between;cursor:move;touch-action:none;user-select:none;';const title=document.createElement('span');title.textContent='AD Endgame v4.3.43';title.setAttribute('title','자동 성장 · 이득 기반 아마겟돈');head.appendChild(title);const collapse=document.createElement('button');collapse.id='ad41-collapse';collapse.type='button';collapse.addEventListener('click',()=>{panelPref.collapsed=!panelPref.collapsed;storePanel();ui();});head.appendChild(collapse);el.appendChild(head);
  const txt=document.createElement('div');txt.id='ad-integrated-status';txt.style.whiteSpace='pre-line';el.appendChild(txt);
  const body=document.createElement('div');body.id='ad41-body';el.appendChild(body);const more=document.createElement('button');more.id='ad41-more';more.type='button';more.addEventListener('click',()=>{panelPref.detail=!panelPref.detail;storePanel();ui();});body.appendChild(more);const detail=document.createElement('div');detail.id='ad41-detail';detail.style.cssText='white-space:pre-wrap;font-weight:400;max-height:210px;overflow:auto;margin:4px 0;';body.appendChild(detail);
  const controls=document.createElement('div');controls.style.cssText='display:flex;gap:5px;flex-wrap:wrap;margin-top:6px;';body.appendChild(controls);
@@ -10371,7 +10395,7 @@ function postDarkMatterTick(){
 
 // Independent recovery health signal. This reports runtime readiness, not game-strategy correctness.
 const AD_RECOVERY_HEALTH_KEY='__AD_RECOVERY_HEALTH_V1__';
-const AD_RECOVERY_SCRIPT_VERSION='4.3.42';
+const AD_RECOVERY_SCRIPT_VERSION='4.3.43';
 const AD_RECOVERY_TRIAL_HOLD=(()=>{try{return sessionStorage.getItem('AD_RECOVERY_TRIAL_HOLD')==='1';}catch(e){return false;}})();
 const adRecoveryStartedAt=Date.now();
 let adRecoveryReadySamples=0;
@@ -10899,7 +10923,7 @@ const __adLocalPreview=(function installReadOnlyPreview() {
   /* AD growth advisor v0.1.0. READ-ONLY research; no game mutation, network, or deployment. */
 (function(root){
 'use strict';
-const VERSION='ad-advisor/0.1.0', BUILD='4e0f216870eb2551446e79f228b1f6ceacd4701d', SCRIPT='4.3.42';
+const VERSION='ad-advisor/0.1.0', BUILD='4e0f216870eb2551446e79f228b1f6ceacd4701d', SCRIPT='4.3.43';
 const GG=['additive','multiplicative','antimatterMult','IPMult','EPMult','RSMult','DTMult','remnantPow','exponential','superExponential'];
 const BEU=['antimatterDimensionPow','infinityDimensionPow','timeDimensionPow','replicantiIntervalPow','tachyonParticlePow','galaxyScaleDelay','infinityPowerConversion','epMultiplierDelay','replicantiGalaxyPower','dilatedTimeMultiplier','doubleIPUncap','tgThresholdUncap','tesseractMultiplier','glyphSacrificeUncap','glyphSlotImprovement'];
 const RESOURCE=['AM','IP','EP','CP','DP','RS','DT','TP','remnants','gg','ggRate','generated','spent','quoteCP','quoteDP'];
