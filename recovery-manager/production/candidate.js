@@ -1386,6 +1386,20 @@ function supplementalRSAllowed(w,p){
   return true;
  }catch(_){return false;}
 }
+// LAB ONLY: skip a provable representational no-op, not merely an unaffordable or rounded-price purchase.
+function roadmapDimensionPurchaseNoop(w,p,u,kind,currency){
+ try{
+  const D=x=>new w.Decimal(x),ip=kind==='ID',step=ip?10:1;
+  if(!u||!currency||!['ID','TD'].includes(kind)||w.Alpha.isRunning||p.challenge?.normal?.current||p.challenge?.infinity?.current||p.challenge?.eternity?.current)return false;
+  const old=D(ip?u.baseAmount:u.bought),amount=D(u.amount),cost=D(u.cost),wallet=D(currency.value);
+  if([old,amount,cost,wallet].some(v=>!v.isFinite())||old.lt(0)||amount.lt(0)||cost.lte(0)||!wallet.gt(cost))return false;
+  const nextOld=old.add(step),nextAmount=amount.add(step);
+  if(!nextOld.eq(old)||!nextAmount.eq(amount)||!wallet.sub(cost).eq(wallet))return false;
+  const nextCost=ip?cost.times(u.costMultiplier).round():D(u.nextCost(nextOld));
+  return nextCost.isFinite()&&nextCost.eq(cost);
+ }catch(_){return false;}
+}
+
 function supplementalPostGrowth(w,p,allowRS=true){
  if(!supplementalSafe(w,p)||w.GalaxyGenerator?.isCapped!==false||p.celestials?.pelle?.galaxyGenerator?.phase!==5)return {};
  const gate=w.DC?.E9E15,C=w.Currency;
@@ -1427,6 +1441,7 @@ function supplementalPostGrowth(w,p,allowRS=true){
  if(ipFloor!=null&&typeof w.ImaginaryUpgrade==='function'&&typeof w.DualityUpgrade==='function'&&w.ImaginaryUpgrade(15)?.isLockingMechanics===false&&w.DualityUpgrade(15)?.isLockingMechanics===false){
    for(const u of w.InfinityDimensions?.all??[]){
      if(u?.isUnlocked!==true||u.isAvailableForPurchase!==true||typeof u.buySingle!=='function'||u.baseAmount==null||!reserve(ip,u.cost,20)||!D(ip.value).sub(u.cost).gte(ipFloor))continue;
+     if(roadmapDimensionPurchaseNoop(w,p,u,'ID',ip))continue;
      const old=D(u.baseAmount),ok=u.buySingle();
      if(ok===false&&D(u.baseAmount).eq(old))continue;
      if(ok!==true||!D(u.baseAmount).eq(old.plus(10))||!D(ip.value).gte(ipFloor))throw Error('무한 차원 추가 구매 검증 실패');
@@ -1448,6 +1463,7 @@ function supplementalPostGrowth(w,p,allowRS=true){
    for(let i=8;i>=1;i--){
      const u=w.TimeDimension(i);
      if(u?.isUnlocked!==true||u.isAvailableForPurchase===false||u.bought==null||!reserve(ep,u.cost)||!D(ep.value).sub(u.cost).gte(epFloor))continue;
+     if(roadmapDimensionPurchaseNoop(w,p,u,'TD',ep))continue;
      const old=D(u.bought),ok=w.buySingleTimeDimension(i,true);
      if(ok===false&&D(u.bought).eq(old))continue;
      if(ok!==true||!D(u.bought).eq(old.plus(1))||!D(ep.value).gte(epFloor))throw Error('시간 차원 추가 구매 검증 실패');
@@ -3684,7 +3700,15 @@ function roadmapFutureGrowthRegistry(w,p,late){
  return {mode:roadmapSpecialMode(w,p)??'ordinary',rows,executing:false};
 }
 
+let roadmapCurrentAuditAt=-Infinity,roadmapCurrentAuditScope=null;
 function roadmapUnlockAudit(w,p){
+ // LAB only: expensive diagnostic construction is not used for any growth decision.
+ // In the current 562 protected stable lane, log at most every 5s unless gate identity changes.
+ if(p?.endgames===562&&w.Pelle?.isDoomed===true&&p.celestials?.pelle?.galaxyGenerator?.phase===5&&p.disablePostReality===false){
+   const t=Date.now(),s=JSON.stringify([key(p),w.GameStorage?.currentSlot,p.endgame.ascension,Object.values(w.GalaxyGeneratorUpgrades??{}).filter(u=>Number.isSafeInteger(u?.boughtAmount)).map(u=>u.boughtAmount),p.breakEternityRebuyables,Array.from(p.breakEternityUpgrades??[])]);
+   if(s===roadmapCurrentAuditScope&&t>=roadmapCurrentAuditAt&&t-roadmapCurrentAuditAt<5000)return;
+   roadmapCurrentAuditAt=t;roadmapCurrentAuditScope=s;
+ }
  const entryScreen=roadmapEntryOfferScreen(w);const prestige=roadmapFuturePrestigeState(w);
  const state={conditions:roadmapConditionalRoutes(w),vExact:roadmapVExact(w),entry:{eligible:entryScreen.eligible,points:entryScreen.points??null,automaticAction:'full_native_comparison_required'},prestige,shop:w.EndgameMastery?.endgameUpgrades?.isBought===true,
   divine:w.DivinityMilestone?.firstDivine?.isReached===true,divineDimensions:w.DivinityMilestone?.divineDimensions?.isReached===true,
@@ -6095,7 +6119,7 @@ const PANEL_PREF='AD-Integrated-v41-panel';let panelPref={collapsed:false,detail
 function storePanel(){try{localStorage.setItem(PANEL_PREF,JSON.stringify(panelPref));}catch(e){}}
 function fmtSecs(ms){if(!Number.isFinite(ms))return '계산 중';const sec=Math.max(0,Math.ceil(ms/1000));return Math.floor(sec/60)+'분 '+sec%60+'초';}
 function ui(){let el=document.getElementById('ad-integrated-control');if(!el){el=document.createElement('div');el.id='ad-integrated-control';el.style.cssText='position:fixed;right:16px;bottom:16px;z-index:2147483647;background:#202630;color:#e6edf3;padding:10px;border:1px solid #58a6ff;border-radius:8px;font:600 12px/1.5 sans-serif;width:310px;max-width:90vw;box-sizing:border-box;overflow-wrap:anywhere;';
- const head=document.createElement('div');head.id='ad41-head';head.style.cssText='display:flex;justify-content:space-between;cursor:move;touch-action:none;user-select:none;';const title=document.createElement('span');title.textContent='AD Endgame v4.3.43';title.setAttribute('title','자동 성장 · 이득 기반 아마겟돈');head.appendChild(title);const collapse=document.createElement('button');collapse.id='ad41-collapse';collapse.type='button';collapse.addEventListener('click',()=>{panelPref.collapsed=!panelPref.collapsed;storePanel();ui();});head.appendChild(collapse);el.appendChild(head);
+ const head=document.createElement('div');head.id='ad41-head';head.style.cssText='display:flex;justify-content:space-between;cursor:move;touch-action:none;user-select:none;';const title=document.createElement('span');title.textContent='AD Endgame v4.3.45';title.setAttribute('title','자동 성장 · 이득 기반 아마겟돈');head.appendChild(title);const collapse=document.createElement('button');collapse.id='ad41-collapse';collapse.type='button';collapse.addEventListener('click',()=>{panelPref.collapsed=!panelPref.collapsed;storePanel();ui();});head.appendChild(collapse);el.appendChild(head);
  const txt=document.createElement('div');txt.id='ad-integrated-status';txt.style.whiteSpace='pre-line';el.appendChild(txt);
  const body=document.createElement('div');body.id='ad41-body';el.appendChild(body);const more=document.createElement('button');more.id='ad41-more';more.type='button';more.addEventListener('click',()=>{panelPref.detail=!panelPref.detail;storePanel();ui();});body.appendChild(more);const detail=document.createElement('div');detail.id='ad41-detail';detail.style.cssText='white-space:pre-wrap;font-weight:400;max-height:210px;overflow:auto;margin:4px 0;';body.appendChild(detail);
  const controls=document.createElement('div');controls.style.cssText='display:flex;gap:5px;flex-wrap:wrap;margin-top:6px;';body.appendChild(controls);
@@ -10315,6 +10339,17 @@ function postDarkMatterTick(){
             if(!early.every(k=>typeof U[k]?.isBought==='boolean')) throw Error('Pelle shop API unavailable');
             holdOff(w.Autobuyer.bigCrunch); holdOff(w.Autobuyer.eternity);
             activateContinuum(L);
+            // First-remnant receipt must precede the phase-2/3 readiness shortcuts.
+            // Native fast progression can meet both readiness checks while remnants and RS are zero.
+            // No direct state writes: identical native first Armageddon, protected regular-entry history.
+            if(p.dilation?.active!==true&&S.dilation?.hasStrike!==true&&S.infinity?.hasStrike===true&&P.hasGalaxyGenerator!==true&&
+               cmp(P.cel.remnants,'eq',0)&&P.canArmageddon===true&&cmp(P.remnantsGain,'gte',1)&&resetAllowed()) {
+                const beforeCount=w.player.endgames, beforeCP=String(w.Currency.celestialPoints.value), beforeDP=String(w.Currency.doomedParticles.value);
+                const beforeRemnants=dec(P.cel.remnants), expectedRemnants=beforeRemnants.plus(P.remnantsGain);
+                lastReset=lastArmageddon=Date.now(); call(P,'armageddon',true);
+                if(!cmp(P.cel.remnants,'eq',expectedRemnants)||!cmp(P.cel.remnants,'gt',beforeRemnants)||w.player.endgames!==beforeCount||String(w.Currency.celestialPoints.value)!==beforeCP||String(w.Currency.doomedParticles.value)!==beforeDP)throw Error('First Armageddon protected receipt not confirmed');
+                return;
+            }
             if (p.dilation?.active===true) { phase4Tick(); return; }
             if (S.dilation?.hasStrike===true || (phase2Ready() && dilationReady() && allECComplete())) {
                 if (dilationReady()) enterDilation();
@@ -10395,7 +10430,7 @@ function postDarkMatterTick(){
 
 // Independent recovery health signal. This reports runtime readiness, not game-strategy correctness.
 const AD_RECOVERY_HEALTH_KEY='__AD_RECOVERY_HEALTH_V1__';
-const AD_RECOVERY_SCRIPT_VERSION='4.3.43';
+const AD_RECOVERY_SCRIPT_VERSION='4.3.45';
 const AD_RECOVERY_TRIAL_HOLD=(()=>{try{return sessionStorage.getItem('AD_RECOVERY_TRIAL_HOLD')==='1';}catch(e){return false;}})();
 const adRecoveryStartedAt=Date.now();
 let adRecoveryReadySamples=0;
@@ -10923,7 +10958,7 @@ const __adLocalPreview=(function installReadOnlyPreview() {
   /* AD growth advisor v0.1.0. READ-ONLY research; no game mutation, network, or deployment. */
 (function(root){
 'use strict';
-const VERSION='ad-advisor/0.1.0', BUILD='4e0f216870eb2551446e79f228b1f6ceacd4701d', SCRIPT='4.3.43';
+const VERSION='ad-advisor/0.1.0', BUILD='4e0f216870eb2551446e79f228b1f6ceacd4701d', SCRIPT='4.3.45';
 const GG=['additive','multiplicative','antimatterMult','IPMult','EPMult','RSMult','DTMult','remnantPow','exponential','superExponential'];
 const BEU=['antimatterDimensionPow','infinityDimensionPow','timeDimensionPow','replicantiIntervalPow','tachyonParticlePow','galaxyScaleDelay','infinityPowerConversion','epMultiplierDelay','replicantiGalaxyPower','dilatedTimeMultiplier','doubleIPUncap','tgThresholdUncap','tesseractMultiplier','glyphSacrificeUncap','glyphSlotImprovement'];
 const RESOURCE=['AM','IP','EP','CP','DP','RS','DT','TP','remnants','gg','ggRate','generated','spent','quoteCP','quoteDP'];
