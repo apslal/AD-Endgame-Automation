@@ -17,14 +17,14 @@ function createRepeatArmageddonPolicy(Decimal, cfg={}) {
   const deny=reason=>({ok:false,reason});
   const eq=(a,b)=>D(a).eq(D(b));
   const finite=x=>{if(typeof x!=='string'||x.length>200||! /^(?:\d+(?:\.\d+)?(?:e[+-]?\d+)?|e{2,5}[+-]?\d+(?:\.\d+)?)$/i.test(x))return false;try{return D(x).isFinite()&&D(x).gte(0)&&String(D(x))===x}catch(_){return false}};
-  const lane=s=>JSON.stringify([s.origin,s.slot,s.count,s.paidReceiptId]);
+  const lane=s=>JSON.stringify([s.origin,s.slot,s.passiveVerified===true?s.paidAfterCount:s.count,s.paidReceiptId]);
   const identity=s=>[s.origin,s.slot,s.count,s.history,s.permanent,s.masteries,s.paidReceiptId,s.allocationReceiptId].map(x=>JSON.stringify(x)).join('|');
   const numbers=['AM','minAM','CP','DP','remnants','remnantsGain','nextShardRate','shardRate'];
   const valid=s=>s&&numbers.every(k=>finite(s[k]))&&typeof s.origin==='string'&&s.origin.length>0&&Number.isInteger(s.slot)&&s.slot>=0&&s.slot<=2&&typeof s.history==='string'&&Array.isArray(s.masteries)&&Array.isArray(s.permanent)&&typeof s.paidReceiptId==='string'&&s.paidReceiptId.length>0&&typeof s.allocationReceiptId==='string'&&s.allocationReceiptId.length>0;
   function plan(s,now){
     try{
       if(!valid(s)||!Number.isSafeInteger(now)||!Number.isSafeInteger(s.observedAt)||now<s.observedAt||now-s.observedAt>1500)return deny('stale-or-invalid');
-      if(s.count!==563||s.paidBeforeCount!==562||s.paidAfterCount!==563||s.paidDelta!==1||s.respecApproved!==true||s.paidReceiptVerified!==true||s.allocationDone!==true||s.recoveryDone!==true||s.backupCapable!==true)return deny('wrong-paid-recovery-profile');
+      const first=s.count===563&&s.paidBeforeCount===562&&s.paidAfterCount===563&&s.paidDelta===1&&s.respecApproved===true;const second=s.passiveVerified===true&&s.count>=570&&s.paidBeforeCount===563&&s.paidAfterCount===570&&s.paidDelta===7&&s.preserveVerified===true;if((!first&&!second)||s.paidReceiptVerified!==true||s.allocationDone!==true||s.recoveryDone!==true||s.backupCapable!==true)return deny('wrong-paid-recovery-profile');
       if(s.pending!==false||s.owner!==true||s.nativeSaveReady!==true||s.noOrdinaryEntry!==true||s.noOtherReset!==true||s.noChallenge!==true||s.noSpecialMode!==true||s.noConcurrentAction!==true)return deny('protected-scope');
       if(s.doom!==true||s.IU55!==true||s.phase!==5||s.generatorCapped!==false||s.sacrificeActive!==false||!Array.isArray(s.rifts)||s.rifts.length!==5||s.rifts.some(v=>v!==2)||s.dilation!==true)return deny('not-recovered');
       if(s.armAvailable!==true||D(s.AM).lt(s.minAM)||!D(s.remnantsGain).gte(D(s.remnants).max(1).times(threshold))||!D(s.nextShardRate).gt(s.shardRate))return deny('no-native-gain');
@@ -116,7 +116,7 @@ async function createPrivateNativeArmAdapter(ctx) {
  const snapshotDisk=()=>{const raw=localStorage.getItem(S.localStorageKey);if(!raw)return null;const r=GameSaveSerializer.deserialize(raw);return {raw,slot:r.current,p:r.saves[r.current]};};
  const partial=p=>({count:p.endgames,history:JSON.stringify(p.records.recentEndgames),origin:JSON.stringify([p.records.gameCreatedTime,p.records.fullGameCompletions]),CP:sd(p.endgame.celestialPoints),DP:sd(p.endgame.doomedParticles),remnants:sd(p.celestials.pelle.remnants),AM:sd(p.antimatter),masteries:p.endgameMasteries.masteries.slice(),permanent:p.endgameMasteries.permanentMasteries.slice()});
  const state=()=>partial(player),eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
- const lane=()=>JSON.stringify([state().origin,S.currentSlot,player.endgames,ctx.evidence.paidReceiptId]);
+ const lane=()=>JSON.stringify([state().origin,S.currentSlot,ctx.evidence.allowPassive===true?ctx.evidence.paidAfterCount:player.endgames,ctx.evidence.paidReceiptId]);
  const writeNative=()=>{if(!S.canSave())return false;S.save(true);GameIntervals.save.stop();const d=snapshotDisk();return !!d&&d.slot===S.currentSlot&&eq(partial(d.p),state());};
  const diskMatches=()=>{const d=snapshotDisk();return !!d&&d.slot===S.currentSlot&&eq(partial(d.p),state());};
  let calls=0,backups=0,commits=0;const hash=async raw=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(raw)))).map(x=>x.toString(16).padStart(2,'0')).join('');
@@ -129,7 +129,7 @@ async function createPrivateNativeArmAdapter(ctx) {
   if(head?.phase==='done'&&D(a.AM).gte(head.plan.beforeAM))previous=writeNative();
   const normal=!p.challenge.normal.current&&!p.challenge.infinity.current&&!p.challenge.eternity.current;
   const noSpecial=[Teresa,Effarig,Enslaved,V,Ra,Laitela,Alpha].every(o=>o.isRunning===false)&&!LHC.voidRunning&&!LHC.nullifiedVoidRunning&&!p.endgame.overcharge.isRunning;
-  return {...a,slot:S.currentSlot,observedAt:ctx.clock(),paidBeforeCount:562,paidAfterCount:563,paidDelta:1,respecApproved:true,paidReceiptVerified:ctx.evidence.verified===true,allocationDone:ctx.evidence.allocated===true,recoveryDone:ctx.evidence.recovered===true,paidReceiptId:ctx.evidence.paidReceiptId,allocationReceiptId:ctx.evidence.allocationReceiptId,backupCapable:true,pending:false,owner:postGrowthScope(),nativeSaveReady:S.canSave()===true,noOrdinaryEntry:ctx.entryBlocked(),noOtherReset:Autobuyer.endgame.isActive===false,noChallenge:normal,noSpecialMode:noSpecial,noConcurrentAction:true,doom:Pelle.isDoomed,IU55:ImaginaryUpgrade(25).isBought,phase:p.celestials.pelle.galaxyGenerator.phase,generatorCapped:GalaxyGenerator.isCapped,sacrificeActive:GalaxyGenerator.sacrificeActive,rifts:PelleRifts.all.map(r=>r.reducedTo),dilation:p.dilation.active,armAvailable:Pelle.canArmageddon,minAM:sd(DC.E9E15),remnantsGain:sd(Pelle.remnantsGain),nextShardRate:sd(Pelle.nextRealityShardGain),shardRate:sd(Pelle.realityShardGainPerSecond),lastArmAt:head?.phase==='done'?head.completedAt:null,previousAM:head?.plan?.beforeAM??null,previousSavedRecovery:previous};},
+  return {...a,slot:S.currentSlot,observedAt:ctx.clock(),paidBeforeCount:ctx.evidence.paidBeforeCount??562,paidAfterCount:ctx.evidence.paidAfterCount??563,paidDelta:ctx.evidence.paidDelta??1,respecApproved:ctx.evidence.allowPassive!==true,passiveVerified:ctx.evidence.allowPassive===true&&ctx.entryBlocked(),preserveVerified:ctx.evidence.preserveVerified===true,paidReceiptVerified:ctx.evidence.verified===true,allocationDone:ctx.evidence.allocated===true,recoveryDone:ctx.evidence.recovered===true,paidReceiptId:ctx.evidence.paidReceiptId,allocationReceiptId:ctx.evidence.allocationReceiptId,backupCapable:true,pending:false,owner:postGrowthScope(),nativeSaveReady:S.canSave()===true,noOrdinaryEntry:ctx.entryBlocked(),noOtherReset:Autobuyer.endgame.isActive===false,noChallenge:normal,noSpecialMode:noSpecial,noConcurrentAction:true,doom:Pelle.isDoomed,IU55:ImaginaryUpgrade(25).isBought,phase:p.celestials.pelle.galaxyGenerator.phase,generatorCapped:GalaxyGenerator.isCapped,sacrificeActive:GalaxyGenerator.sacrificeActive,rifts:PelleRifts.all.map(r=>r.reducedTo),dilation:p.dilation.active,armAvailable:Pelle.canArmageddon,minAM:sd(DC.E9E15),remnantsGain:sd(Pelle.remnantsGain),nextShardRate:sd(Pelle.nextRealityShardGain),shardRate:sd(Pelle.realityShardGainPerSecond),lastArmAt:head?.phase==='done'?head.completedAt:null,previousAM:head?.plan?.beforeAM??null,previousSavedRecovery:previous};},
  backupAndVerify:async()=>{if(!writeNative())return false;const d=snapshotDisk();if(!d)return false;const id=lane()+':'+crypto.randomUUID(),sha256=await hash(d.raw),proof={id,sha256,lane:lane()};
   await new Promise((ok,bad)=>{const t=db.transaction('backups','readwrite');t.objectStore('backups').add({raw:d.raw,...proof},id);t.oncomplete=ok;t.onerror=()=>bad(t.error);t.onabort=()=>bad(t.error);});
   const saved=await read('backups',id);if(!saved||saved.raw!==d.raw||saved.sha256!==sha256||saved.lane!==proof.lane)return false;backups++;return proof;},
@@ -383,7 +383,7 @@ if(typeof module!=='undefined')module.exports={canReloadPostGrowth};
 
 async function createLabPostRecoveryController({raw,arm,evidence,guard}){
  if(!postGrowthScope())throw Error('private only');
- const S=GameStorage,r=GameSaveSerializer.deserialize(raw),p0=r.saves[r.current];if(postGrowthRuntime.gate?.allowed!==true||guard()!==true||S.currentSlot!==r.current||player.endgames!==563||GameSaveSerializer.serialize({current:S.currentSlot,saves:S.saves})!==raw)throw Error('original P67 handoff identity');let now=Date.now(),start=now;
+ const S=GameStorage,r=GameSaveSerializer.deserialize(raw),p0=r.saves[r.current];if(postGrowthRuntime.gate?.allowed!==true||guard()!==true||S.currentSlot!==r.current||(!evidence.allowPassive&&player.endgames!==563)||GameSaveSerializer.serialize({current:S.currentSlot,saves:S.saves})!==raw)throw Error('original P67 handoff identity');let now=Date.now(),start=now;
  const p=player,C=Currency,G=GalaxyGenerator,U=GalaxyGeneratorUpgrades,D=x=>new Decimal(x),sd=x=>String(x);
 const ROADMAP_DT=[['dtGain',1],['dtGainPelle',11],['galaxyMultiplier',12],['tickspeedPower',13]];
 const ROADMAP_ONCE=['doubleIPUncap','tgThresholdUncap','tesseractMultiplier','glyphSacrificeUncap','glyphSlotImprovement'];
@@ -435,8 +435,8 @@ function roadmapDilation(w,p,guard,counts){
  }
 }
 
- if(p.endgames!==563||!Pelle.isDoomed||!Pelle.hasGalaxyGenerator)throw Error('recovered ordinary entry clone required');
- const originId=JSON.stringify([p.records.gameCreatedTime,p.records.fullGameCompletions,p.endgames,S.currentSlot,p.records.recentEndgames]),check=()=>{if(guard()!==true||originId!==JSON.stringify([p.records.gameCreatedTime,p.records.fullGameCompletions,p.endgames,S.currentSlot,p.records.recentEndgames]))throw Error('count/history changed');};
+ if((!evidence.allowPassive&&p.endgames!==563)||(evidence.allowPassive&&(!guard()||evidence.paidAfterCount!==570||p.endgames<570))||!Pelle.isDoomed||!Pelle.hasGalaxyGenerator)throw Error('recovered ordinary entry clone required');
+ const identity=()=>JSON.stringify([p.records.gameCreatedTime,p.records.fullGameCompletions,evidence.allowPassive===true?evidence.paidAfterCount:p.endgames,S.currentSlot,p.records.recentEndgames]),originId=identity(),check=()=>{if(guard()!==true||originId!==identity())throw Error('count/history changed');};
  // Actor installed blocking native wrappers before the original source observer. Never overwrite the observer identities here.
  const dpGroups={destruction:PelleDestructionUpgrade.all,achievement:PelleAchievementUpgrade.all,reality:PelleRealityUpgrade.all,imaginary:PelleImaginaryUpgrade.all,celestial:PelleCelestialUpgrade.all,perk:PellePerkUpgrade.all,alchemy:PelleAlchemyUpgrade.all,strike:PelleStrikeUpgrade.all};
  const masters=[];for(let i=11;i<=274;i++){const u=EndgameMastery(i);if(u?.config)masters.push(u);}
@@ -522,13 +522,13 @@ function roadmapDilation(w,p,guard,counts){
   else g=50;
   return g;
  }
- const reserveKey='AD-v46-postgrowth-reserve-v1';let reserveMarker=JSON.parse(localStorage.getItem(reserveKey)||'null');
- const journalKey='AD-v46-post-purchase-v1',journal=openPostGrowthJournal(localStorage,journalKey,postGrowthRuntime.gate.lane),ledger=journal.ledger;let lost=false,recovered=0;
+ const suffix=evidence.allowPassive===true?':'+evidence.paidReceiptId:'';const reserveKey='AD-v46-postgrowth-reserve-v1'+suffix;let reserveMarker=JSON.parse(localStorage.getItem(reserveKey)||'null');
+ const journalKey='AD-v46-post-purchase-v1'+suffix,journal=openPostGrowthJournal(localStorage,journalKey,postGrowthRuntime.gate.lane),ledger=journal.ledger;let lost=false,recovered=0;
  const hash=async raw=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(raw)))).map(x=>x.toString(16).padStart(2,'0')).join('');
  function ledgerWrite(){journal.write();}
  function nativeSaveRaw(){if(guard()!==true||!S.canSave())throw Error('native save blocked');S.save(true);GameIntervals.save.stop();const raw=localStorage.getItem(S.localStorageKey),expected=GameSaveSerializer.serialize({current:S.currentSlot,saves:S.saves});if(raw!==expected)throw Error('native whole-save readback mismatch');return raw;}
- const lane=postGrowthRuntime.gate.lane,baseKey='AD-v46-postgrowth-base-v1';
- const proofState=()=>({lane,origin:JSON.stringify([p.records.gameCreatedTime,p.records.fullGameCompletions]),slot:S.currentSlot,count:p.endgames,paidHistory:JSON.stringify(p.records.recentEndgames),CP:sd(C.celestialPoints.value),DP:sd(C.doomedParticles.value),free:sd(C.endgameSkills.value),skillLevels:{cp:EndgameSkillPurchaseType.cp.amount,dp:EndgameSkillPurchaseType.dp.amount,gg:EndgameSkillPurchaseType.gg.amount},masteries:Array.from(p.endgameMasteries.masteries),permanent:Array.from(p.endgameMasteries.permanentMasteries),saved:true});
+ const lane=postGrowthRuntime.gate.lane,baseKey='AD-v46-postgrowth-base-v1'+suffix;
+ const proofState=()=>({lane,origin:JSON.stringify([p.records.gameCreatedTime,p.records.fullGameCompletions]),slot:S.currentSlot,count:evidence.allowPassive===true?evidence.paidAfterCount:p.endgames,paidHistory:JSON.stringify(p.records.recentEndgames),CP:sd(C.celestialPoints.value),DP:sd(C.doomedParticles.value),free:sd(C.endgameSkills.value),skillLevels:{cp:EndgameSkillPurchaseType.cp.amount,dp:EndgameSkillPurchaseType.dp.amount,gg:EndgameSkillPurchaseType.gg.amount},masteries:Array.from(p.endgameMasteries.masteries),permanent:Array.from(p.endgameMasteries.permanentMasteries),saved:true});
  const priorBase=localStorage.getItem(baseKey);
  if(ledger.pending)throw Error('existing uncertain purchase: reconciliation only');
  if(priorBase===null){if(ledger.rows.length)throw Error('missing original handoff proof');const packed=JSON.stringify(proofState());localStorage.setItem(baseKey,packed);if(localStorage.getItem(baseKey)!==packed)throw Error('base write mismatch');}
@@ -628,7 +628,7 @@ function extraLog(key,b,a){if(JSON.stringify(b)===JSON.stringify(a))return;extra
  }
  let lastResetAt=-Infinity,failedOnce=false,seq=0,txResults=[],blockedReasons={};
  const policy=createRepeatArmageddonPolicy(Decimal,{threshold:String(arm.remThreshold??.15),cooldownMs:arm.cooldown??300000});
- const bridge=await createPrivateNativeArmAdapter({clock:()=>now,evidence,entryBlocked:()=>postGrowthScope()&&player.endgames===563&&guard()===true,consumeFailure:()=>false});
+ const bridge=await createPrivateNativeArmAdapter({clock:()=>now,evidence,entryBlocked:()=>postGrowthScope()&&(evidence.allowPassive===true||player.endgames===563)&&guard()===true,consumeFailure:()=>false});
  const tx=createRepeatArmageddonTransaction(policy,bridge.adapter);
  const interruptedArm=await bridge.head();
  if(interruptedArm?.phase==='intent'){const r=await tx.reconcile(interruptedArm.key);if(r.state!=='reconciled')throw Error('prior arm outcome unverified: '+r.reason);const done=await bridge.head();if(done?.phase!=='done'||done.key!==interruptedArm.key)throw Error('prior arm proof readback');lastResetAt=done.completedAt;}else if(interruptedArm?.phase==='done'){lastResetAt=interruptedArm.completedAt;}
@@ -676,15 +676,18 @@ function extraLog(key,b,a){if(JSON.stringify(b)===JSON.stringify(a))return;extra
  }
  const initialPost=snap(),privateAfter=GameSaveSerializer.serialize({current:S.currentSlot,saves:S.saves}),afterOffers=collect().map(f=>({key:signature(f),cost:sd(f.cost)})),trace=[initialPost];
  const counts={},schedulerEvents=[],stable=bridge.lane();if(reserveMarker&&(reserveMarker.v!==1||reserveMarker.lane!==stable||reserveMarker.noNativeReplay!==true))throw Error('reserve identity');
- const sortedOffers=()=>collect().filter(f=>!(arm.reserveDPHigh===true&&reserveMarker&&f.cur===C.doomedParticles&&f.cost.gte('1e50'))).sort((a,b)=>select(a)-select(b)||(arm.cpOrder==='cd'&&a.cat==='CD'&&b.cat==='CD'?Number(b.id)-Number(a.id):a.cost.cmp(b.cost))||signature(a).localeCompare(signature(b)));
+ const sortedOffers=()=>collect().filter(f=>!(arm.reserveDPHigh===true&&reserveMarker&&f.cur===C.doomedParticles&&f.cost.gte('1e50'))).filter(f=>!evidence.allowPassive||f.cur!==C.celestialPoints&&f.cur!==C.doomedParticles||D(f.cur.value).sub(f.cost).gte(f.cur===C.celestialPoints?evidence.floorCP:evidence.floorDP)).sort((a,b)=>select(a)-select(b)||(arm.cpOrder==='cd'&&a.cat==='CD'&&b.cat==='CD'?Number(b.id)-Number(a.id):a.cost.cmp(b.cost))||signature(a).localeCompare(signature(b)));
  const schedulerAdapter={
   clock:()=>now,
-  observe:async()=>{const head=await bridge.head();return {lane:stable,verified:evidence.verified===true&&evidence.recovered===true,owner:postGrowthScope(),recovered:Pelle.isDoomed&&G.sacrificeActive===false&&player.celestials.pelle.galaxyGenerator.phase===5&&PelleRifts.all.every(r=>r.reducedTo>=2)&&ImaginaryUpgrade(25).isBought,paidEntryCount:1,noFurtherEntry:player.endgames===563,nativeSaveReady:S.canSave()===true,noSpecialMode:[Teresa,Effarig,Enslaved,V,Ra,Laitela,Alpha].every(o=>o.isRunning===false)&&!LHC.voidRunning&&!LHC.nullifiedVoidRunning&&!player.endgame.overcharge.isRunning,noOtherAction:true,pending:!!ledger.pending||head?.phase==='intent'};},
+  observe:async()=>{const head=await bridge.head();return {lane:stable,verified:evidence.verified===true&&evidence.recovered===true,owner:postGrowthScope(),recovered:Pelle.isDoomed&&G.sacrificeActive===false&&player.celestials.pelle.galaxyGenerator.phase===5&&PelleRifts.all.every(r=>r.reducedTo>=2)&&ImaginaryUpgrade(25).isBought,paidEntryCount:1,noFurtherEntry:(evidence.allowPassive===true?guard()===true:player.endgames===563),nativeSaveReady:S.canSave()===true,noSpecialMode:[Teresa,Effarig,Enslaved,V,Ra,Laitela,Alpha].every(o=>o.isRunning===false)&&!LHC.voidRunning&&!LHC.nullifiedVoidRunning&&!player.endgame.overcharge.isRunning,noOtherAction:true,pending:!!ledger.pending||head?.phase==='intent'};},
   armPermit:async st=>{if(now-start<5000)return {allowed:false};const candidate=policy.plan(await bridge.adapter.observeNative(),now);return candidate.ok?{allowed:true,verified:true,lane:stable,expiresAt:candidate.expiresAt}: {allowed:false};},
   armOnce:async()=>{const n=resetEvents.length,b=bridge.stats().calls;await resetPolicy();if(resetEvents.length===n&&bridge.stats().calls===b)return {state:'not-executed',verified:true,reason:'native-deferred'};if(resetEvents.length!==n+1||bridge.stats().calls!==b+1)throw Error('scheduler reset receipt');return {state:'complete',verifiedSave:true,receipt:txResults.at(-1)};},
   nextOffer:async()=>{const f=sortedOffers()[0];return f?{id:signature(f),level:level(f),price:sd(f.cost),lane:stable,nativeUI:true,reserveOnly:arm.reserveDPHigh===true&&f.cur===C.doomedParticles&&f.cost.gte('1e50')}:null;},
   purchaseOne:async offer=>{const f=sortedOffers().find(x=>signature(x)===offer.id);if(!f||level(f)!==offer.level||sd(f.cost)!==offer.price)return {state:'not-executed',verified:true,reason:'offer-changed'};if(offer.reserveOnly===true){if(reserveMarker||arm.reserveDPHigh!==true||f.cur!==C.doomedParticles||f.cost.lt('1e50'))throw Error('reserve scope');const rawBefore=nativeSaveRaw(),dp=sd(C.doomedParticles.value),row={v:1,lane:stable,id:signature(f),cost:sd(f.cost),DP:dp,at:now,noNativeReplay:true};const body=JSON.stringify(row);localStorage.setItem(reserveKey,body);if(localStorage.getItem(reserveKey)!==body||nativeSaveRaw()!==rawBefore||sd(C.doomedParticles.value)!==dp)throw Error('reserve readback');reserveMarker=row;return {state:'reserved',verified:true,noNativeReplay:true,receipt:row.id};}const n=ledger.rows.length;await buy(f);if(ledger.rows.length!==n+1||ledger.pending)throw Error('scheduler native purchase receipt');return {state:'complete',verifiedSave:true,receipt:ledger.rows.at(-1).id};},
-  reinforceOnce:async()=>{const before=nativeSaveRaw(),c=sd(C.celestialPoints.value),d=sd(C.doomedParticles.value);glyphEnhance();nativeReinforcement();expandedNative();reinforceDilationAutobuyersReview();check();if(sd(C.celestialPoints.value)!==c||sd(C.doomedParticles.value)!==d)throw Error('reinforce wallets');const after=nativeSaveRaw();return before===after?{state:'not-executed',verified:true}:{state:'complete',verifiedSave:true,receipt:'native-reinforce'};},
+  reinforceOnce:async()=>{const before=nativeSaveRaw(),c=sd(C.celestialPoints.value),d=sd(C.doomedParticles.value);const reinforcementStart=performance.now();glyphEnhance();nativeReinforcement();expandedNative();reinforceDilationAutobuyersReview();
+   if(evidence.allowPassive===true&&typeof arm.dmdTick==='function'&&Date.now()>=(arm.dmdCooldownUntil??0)){for(let n=0;n<Math.min(8,arm.dmdBudget??1);n++){if(performance.now()-reinforcementStart>250)break;const r=arm.dmdTick();if(!r)break;extraLog('stage2-native-DMD',r.family+':'+r.tier,r.from+'→'+r.to);check();}}
+   if(evidence.allowPassive===true&&Number.isFinite(arm.singTarget)&&arm.singTarget>0&&PelleDestructionUpgrade.singularityMilestones.canBeApplied===true){const t=arm.singTarget,p0=player.celestials.pelle;let cap=D(player.celestials.laitela.singularityCapIncreases),time=D(Singularity.timePerCondense);for(let k=0;k<4;k++){if(time.isFinite()&&time.gt(0)&&time.lt(t/10)&&cap.lt(5000))Singularity.increaseCap();else if((!time.isFinite()||time.gt(t))&&cap.gt(0))Singularity.decreaseCap();else break;const next=D(player.celestials.laitela.singularityCapIncreases);if(!next.eq(cap.plus(1))&&!next.eq(cap.sub(1)))throw Error('LAB singularity cap native receipt');extraLog('LAB-singularity-cap',sd(cap),sd(next));cap=next;time=D(Singularity.timePerCondense);}}
+   check();if(sd(C.celestialPoints.value)!==c||sd(C.doomedParticles.value)!==d)throw Error('reinforce wallets');const after=nativeSaveRaw();return before===after?{state:'not-executed',verified:true}:{state:'complete',verifiedSave:true,receipt:'native-reinforce'};},
   reconcileOnly:async()=>({verified:false,noNativeReplay:true,pending:true})
  };
  const controller=createPostGrowthScheduler(schedulerAdapter,{epochMs:5000,passBudget:arm.purchaseBudget??5});
@@ -701,16 +704,20 @@ function extraLog(key,b,a){if(JSON.stringify(b)===JSON.stringify(a))return;extra
  async function step(){
   now=Date.now();postHealth={...postHealth,busy:true,nativeSaveVerified:false};
   try{
-   if(guard()!==true||player.endgames!==563)throw Error('original count protection');
+   if(guard()!==true||(!evidence.allowPassive&&player.endgames!==563))throw Error('original count protection');
    check();
    const status=controller.status(),idle=status.phase==='done'&&status.epoch===Math.floor(now/5000);let result;
-   if(idle){result=await fastGG.tick();if(result.state==='waiting'||result.state==='busy')result=await controller.tick();}else{const lr=await lease.run(()=>controller.tick());leaseTimes.push({elapsed:lr.elapsed,state:lr.state,restored:lr.restored});if(lr.state!=='done'||!lr.restored)throw Error('native runtime lease '+lr.state);result=lr.value;}
+   if(idle){result=await fastGG.tick();if(result.state==='waiting'||result.state==='busy')result=await controller.tick();}else{const lr=await lease.run(()=>controller.tick());leaseTimes.push({elapsed:lr.elapsed,state:lr.state,restored:lr.restored});if(lr.state==='slow'&&lr.restored===true&&evidence.allowPassive===true&&typeof arm.dmdReceiptSafe==='function'&&['waiting','busy','arm','purchase','reinforcement','reserve'].includes(lr.value?.state)){
+    // Slow is a successful returned operation with all native intervals restored. Never replay it.
+    const h=await bridge.head();check();if(ledger.pending||h?.phase==='intent'||S.canSave()!==true||arm.dmdReceiptSafe()!==true)throw Error('slow lease has uncertain receipt');
+    arm.dmdCooldownUntil=now+60000;arm.dmdSlowCount=(arm.dmdSlowCount??0)+1;extraLog('stage2-native-slow-complete',String(lr.elapsed),String(arm.dmdCooldownUntil));result=lr.value;
+   }else{if(lr.state!=='done'||!lr.restored)throw Error('native runtime lease '+lr.state);result=lr.value;}}
    counts[result.state]=(counts[result.state]??0)+1;
    if(result.state==='blocked')throw Error('scheduler blocked '+result.reason);
    if(['arm','purchase','reinforcement','reserve'].includes(result.state)&&schedulerEvents.length<1000)schedulerEvents.push({t:(now-start)/1000,kind:result.state,phase:result.phase??null});
    if(now-lastTrace>=300000){trace.push(snap());lastTrace=now;}
    const h=await bridge.head();const pending=!!ledger.pending||h?.phase==='intent';
-   postHealth={...postHealth,busy:false,error:false,purchasePending:!!ledger.pending,armPending:h?.phase==='intent',nativeSaveVerified:!pending&&S.canSave()===true,leaseRestored:!lease.active(),verifiedAt:Date.now()};
+   postHealth={...postHealth,busy:false,error:false,purchasePending:!!ledger.pending,armPending:h?.phase==='intent',nativeSaveVerified:!pending&&S.canSave()===true,leaseRestored:!lease.active(),verifiedAt:Date.now(),...(evidence.allowPassive?{dmdBackoffUntil:arm.dmdCooldownUntil??0,dmdSlowCount:arm.dmdSlowCount??0}:{})};
    ticks++;return result;
   }catch(e){postHealth={...postHealth,busy:false,error:true,nativeSaveVerified:false};throw e;}
  }
@@ -1034,6 +1041,46 @@ function roadmapDMDMaxChecked(w,p,guard,storage=localStorage,note=()=>{}){
   return {tier:d.tier,family:f.key,from:String(o.level),to:String(o.total),cost:String(o.cost),rawBefore:String(o.raw),rawAfter:String(o.after),effectiveBefore:String(o.wallet),effectiveAfter:String(C.darkMatter.value),derivedReconciled:reconcile};
  });
  if(result)note(result);return !!result;
+ }
+ return false;
+}
+function stage2DMDChecked(w,p,guard,storage=localStorage,note=()=>{}){
+ const qualify=()=>{try{const j=readResetJournal();return guard()===true&&roadmapLaitelaBoundary(w,p)&&stage2Paid(w,j)&&stage2CountOK(w,p,j)&&w.Pelle.isDoomed===true&&w.PelleDestructionUpgrade.singularityMilestones.canBeApplied===true&&w.Laitela.isRunning===false&&stage2DMDReplacementEnabled(w,j,storage)&&w.Autobuyer.darkMatterDims.isUnlocked===true;}catch(_){return false;}};
+ if(!qualify())return false;
+ const key=roadmapLaitelaScope(w,p,'dmd');if(!key)throw Error('stage2 DMD receipt identity');
+ const prior=JSON.parse(storage.getItem(key)||'null');if(prior&&prior.phase!=='done')throw Error('stage2 DMD uncertain receipt; no replay');
+ const maxTier=Number(w.SingularityMilestone.darkDimensionAutobuyers.effectValue)+Number(w.SingularityMilestone.darkDimAuto5to8.effectValue);
+ if(!Number.isSafeInteger(maxTier)||maxTier<1||maxTier>8)return false;
+ const D=x=>new w.Decimal(x),ranks={powerDE:0,powerDM:1,interval:2},offers=[];
+ for(const f of ROADMAP_DMD_FAMILIES)for(const d of w.DarkMatterDimensions.all){
+  // Research-only manually eligible unlocked tiers beyond the native autobuyer limit.
+  if(d.isUnlocked!==true||f.key==='interval'&&D(d.interval).lte(d.intervalPurchaseCap))continue;
+  const o=roadmapDMDOffer(w,d,f);if(!o)continue;
+  // Score only for ordering; actual native receipt below is the authority.
+  if(f.key==='powerDE'){const ratio=o.total.div(10).add(1).div(o.level.div(10).add(1)).mul(D(1.005).pow(o.total.sub(o.level)));o.gain=D(d.productionPerSecond).mul(ratio.sub(1).max(0));}else o.gain=D(0);
+  offers.push(o);
+ }
+ offers.sort((a,b)=>ranks[a.f.key]-ranks[b.f.key]||b.gain.cmp(a.gain)||a.cost.cmp(b.cost)||a.d.tier-b.d.tier);
+ for(const o of offers){const d=o.d,f=o.f;
+ const result=roadmapLaitelaJournal(w,p,storage,'dmd',qualify,()=>{
+  // Re-read the entire offer after intent storage; no second use of stale DM.
+  const a=roadmapDMDOffer(w,d,f);
+  if(!a||!a.level.eq(o.level)||!a.wallet.eq(o.wallet)||!a.raw.eq(o.raw)||!a.cost.eq(o.cost)||!a.total.eq(o.total))throw Error('DMD offer changed');
+  const beforePower=D(f.key==='powerDE'?d.powerDE:f.key==='powerDM'?d.powerDM:d.interval);
+  d[f.method](Infinity);
+  if(!new w.Decimal(d.data[f.key+'Upgrades']).eq(o.total)||!w.Currency.unnerfedDarkMatter.value.eq(o.after)||!w.Currency.darkMatter.value.eq(o.wallet))throw Error('DMD native quantity/debit mismatch');
+  const afterPower=D(f.key==='powerDE'?d.powerDE:f.key==='powerDM'?d.powerDM:d.interval);if(f.key==='interval'?!afterPower.lt(beforePower):!afterPower.gt(beforePower))throw Error('stage2 DMD no native production effect');
+  // The Korean engine recomputes displayed DM from raw DM at the end
+  // of the tick. Under every actual soft/cap, this is exactly raw DM.
+  // Refresh only that *derived* downward value after a proven debit;
+  // never touch raw DM or increase maximum DM. Otherwise wait a native tick.
+  const C=w.Currency,L=w.Laitela,oldMax=new w.Decimal(C.darkMatter.max);
+  const reconcile=o.raw.eq(o.wallet)&&[L.darkMatterSoftcap1,L.darkMatterSoftcap2,L.darkMatterCap,L.darkMatterOmegaSoftcap].every(x=>o.raw.lte(x));
+  if(reconcile){C.darkMatter.value=new w.Decimal(o.after);
+   if(!C.darkMatter.value.eq(o.after)||!C.unnerfedDarkMatter.value.eq(o.after)||!C.darkMatter.max.eq(oldMax))throw Error('DMD derived wallet reconciliation');}
+  return {tier:d.tier,family:f.key,from:String(o.level),to:String(o.total),cost:String(o.cost),rawBefore:String(o.raw),rawAfter:String(o.after),effectiveBefore:String(o.wallet),effectiveAfter:String(C.darkMatter.value),derivedReconciled:reconcile,productionBefore:String(beforePower),productionAfter:String(afterPower)};
+ });
+ const committed=JSON.parse(storage.getItem(key)||'null');if(committed&&committed.phase!=='done')throw Error('stage2 DMD uncertain commit; no replay');if(result)note(result);return result||false;
  }
  return false;
 }
@@ -5996,7 +6043,7 @@ function roadmapPaidRecoveryContext(w,p,j,D){
   if(j?.status!=='confirmed'||j.verifiedNativeSave!==true||j.performed!==true||
      !a||!b||!r||r.ok!==true||r.kind!=='ordinary'||r.positiveBoth!==true||r.paidEvents!==1||
      w.player!==p||S.saves?.[S.currentSlot]!==p||a.slot!==S.currentSlot||
-     p.endgames!==a.count||j.after!==a.count||j.before!==b.count||
+     (p.endgames!==a.count&&!stage2CountOK(w,p,j))||j.after!==a.count||j.before!==b.count||
      j.cycle!==b.origin+':'+b.count||[p.records.gameCreatedTime,p.records.fullGameCompletions].join(':')!==a.origin||
      JSON.stringify(p.records.recentEndgames.map(x=>x.map(String)))!==JSON.stringify(a.history)||
      !a.levels.every((n,i)=>Number.isSafeInteger(n)&&p.breakEternityRebuyables[i]>=n)||
@@ -6120,6 +6167,7 @@ function p0Publish(w,q,storage=localStorage){
   balanceCP:b.cp,balanceDP:b.dp,expectedCP:q.paidProof.quoteCP,expectedDP:q.paidProof.quoteDP,previous:b.history[0],alphaDestroyed:b.alphaDestroyed,confirmedAt:new Date().toISOString()};
  if(!p0Held(w,p0Read(storage,p0LaneKey(w,j,'handoff'))))throw Error('P0 verified actor handoff missing');
  writeResetJournal(j);
+ if(j.stage2&&!stage2EnsurePassive(w,j))throw Error('stage2 native passive anchor not verified');
  // Reconcile the count observer with this paid event, with a unique id and
  // no count-derived synthetic reward. A previously recorded passive increment
  // stays a separate count observation.
@@ -6164,7 +6212,7 @@ function p0InstallObserver(w,storage=localStorage){
      if(old&&['intent','performed','uncertain'].includes(old.status))throw Error('previous manual entry observation unresolved');
      const proof={kind:'ordinary',nativeReturn:false,saved:false,multiplier:nativeEntryCountMultiplier(w),quoteCP:String(CP),quoteDP:String(DP),observedAPI:'newEndgame'};
      p0Save(w,storage);
-     q=p0Put(storage,k,{v:1,source:'observed-native-action',status:'intent',p0Policy:P0_POLICY,p67Before:p67CaptureBefore(w),paidBefore:b,paidProof:proof,at:Date.now()});
+     q=p0Put(storage,k,{v:1,source:'observed-native-action',status:'intent',p0Policy:P0_POLICY,p67Before:p67CaptureBefore(w),paidBefore:b,paidProof:proof,at:Date.now(),...(stage2Invocation?{stage2:structuredClone(stage2Invocation)}:{})});
     }
    }
   }catch(e){p0HookFault=String(e?.message??e);q=null;}
@@ -6212,15 +6260,17 @@ function p0Unit(w,f){
  if(f.kind==='teresa')return w.PerkShopUpgrade.addCharges;
  if(f.kind==='cd')return w.CelestialDimension(f.id);
  if(f.kind==='hep')return w.Hepteracts;
+ if(f.kind==='eu')return w.EndgameUpgrade(f.id);
 }
 function p0LiveLevel(w,f){const u=p0Unit(w,f);
- return f.kind==='skill'?u.amount:f.kind==='teresa'?u.boughtAmount:f.kind==='cd'?u.isUnlocked:f.kind==='hep'?u.bought:u.isBought;}
+ return f.kind==='skill'?u.amount:f.kind==='teresa'?u.boughtAmount:f.kind==='cd'?u.isUnlocked:f.kind==='hep'?u.bought:f.kind==='eu'&&f.id<6?u.boughtAmount:u.isBought;}
 function p0DiskLevel(p,f){
  const m=p.endgameMasteries,e=p.endgame;
  if(f.kind==='skill')return m[f.currency+'Bought'];
  if(f.kind==='teresa')return p.celestials.teresa.perkShop[6];
  if(f.kind==='cd')return p.dimensions.celestial[f.id-1].isUnlocked;
  if(f.kind==='hep')return e.hypercubes.hepteracts;
+ if(f.kind==='eu')return f.id<6?e.rebuyables[f.id]:(e.upgradeBits&(1<<f.id))!==0;
  const map={PelleDestructionUpgrade:'upgrades',PelleRealityUpgrade:'realityUpgrades',PellePerkUpgrade:'perks',PelleImaginaryUpgrade:'imaginaryUpgrades',PelleCelestialUpgrade:'celestials',PelleAlchemyUpgrade:'alchemy',PelleAchievementUpgrade:'achievements',PelleStrikeUpgrade:'strikes'};
  return Array.from(e.pelleDestruction[map[f.group]]).some(x=>String(x)===String(f.id));
 }
@@ -6229,6 +6279,7 @@ function p0OfferLive(w,f){
  if(f.kind==='skill')return u.canAfford===true&&u.currency===(f.currency==='cp'?w.Currency.celestialPoints:f.currency==='dp'?w.Currency.doomedParticles:w.Currency.galaxyGeneratorGalaxies);
  if(f.kind==='cd')return u.isUnlocked===false&&u.canUnlock===true;
  if(f.kind==='hep')return u.canBuyHepteract===true;
+ if(f.kind==='eu')return [1,2,3,4,5,8].includes(f.id)&&u.currency===w.Currency.celestialPoints&&u.canBeBought===true&&u.isAvailableForPurchase!==false&&(f.id<6||u.isBought===false);
  if(f.kind==='teresa')return u.canBeBought===true&&u.isCapped===false&&u.currency===w.Currency.celestialPoints&&w.ExpansionPack.teresaPack.isBought===true&&w.Teresa.isUnlocked===true;
  return u.isBought===false&&u.canBeBought===true&&u.isAvailableForPurchase!==false&&u.currency===w.Currency.doomedParticles;
 }
@@ -6349,6 +6400,7 @@ function p0PreEntryGGStep(w,plan,authorization,guard,storage=localStorage){
  if(!p0Transact(w,k,f,guard,{gg:plan.floor},storage))return cancel('GG purchase no longer eligible');
  return {state:'purchased',purchases:index+1};
 }
+function labSecondMode(w,j){return stage2Paid(w,j)?'dp60':null;}
 function p0Allocation(w,p,j,storage=localStorage){
  if(j?.p0Policy!==P0_POLICY)return false;
  if(j.status!=='confirmed'||!j.paidAfter||j.paidAfter.origin!==p0Origin(p)||j.paidAfter.slot!==w.GameStorage.currentSlot||j.after!==p.endgames)return false;
@@ -6362,6 +6414,8 @@ function p0Allocation(w,p,j,storage=localStorage){
   let q=p0ValidateLedger(p0ReadLedger(w,k,storage));q=p0ReconcileTxn(w,k,q,storage);
   if(q.done){p0Notice('최대 단일 구매 완료 · 6번 마스터리 검증 대기',{receipts:q.receipts.length});return true;}
   const floor={cp:j.paidBefore.cp,dp:j.paidBefore.dp,gg:'0'};
+  const labMode=labSecondMode(w,j);
+  if(labMode&&!w.EndgameUpgrade(8).isBought){const f={kind:'eu',id:8,currency:'cp'};if(!p0OfferLive(w,f)||!p0Cost(w,f).eq('1e60')||!p0Transact(w,k,f,guard,floor,storage)){p0Notice('LAB EU8 exact cost/floor hold');return true;}p0Notice('LAB EU8 verified priority purchase');return true;}
   // Honor free ownership thresholds BEFORE spending. Achievements must be
   // awarded by actual game ticks; never synthesize GAME_TICK_AFTER.
   const ach=w.Achievement?.(215);if(ach?.isUnlocked===false&&ach.config?.checkRequirement?.()===true){p0Notice('보유량 업적 원본 처리 대기');return true;}
@@ -6380,8 +6434,16 @@ function p0Allocation(w,p,j,storage=localStorage){
   const v=w.VUpgrade?.auto,vExact=roadmapVExact(w),vOpen=w.ExpansionPack?.vPack?.isBought===true&&vExact!==null&&!vExact.allDone&&(!vExact.normalDone||vExact.hardUnlocked),vCandidate=vOpen&&v?.canBeBought===true,shop=w.EndgameUpgrades?.isUnlocked===true&&(w.EndgameUpgrades.all??[]).some(u=>u.isBought!==true&&u.canBeBought===true&&u.isAvailableForPurchase!==false);
   const laterCD=[7,8].some(i=>w.CelestialDimension(i).isAvailableForPurchase===true);
   if(!vCandidate&&!shop&&!laterCD){const minimum=p0MinRecoveryAllocate(w,p,j,dp,q,k,guard,floor,storage);if(minimum!==null)return minimum;}
-  const high=p89HighOfferStep(w,p,j,dp,q,k,guard,floor,storage);if(high.handled)return true;
-  if(((dp.length||p0Read(storage,p90HighTwoKey(w,j)))&&!high.reviewed)||vCandidate||shop||laterCD){p0Notice('신규 성장 후보 검토 후 최대 구매',{dp:dp.map(f=>[f.group,f.id]),v:vCandidate,shop:!!shop,laterCD});return true;}
+  if(labMode){
+   const D=x=>p0D(w,x),can=f=>{const a=p0Wallet(w),cost=p0Cost(w,f),after=p0NativeDebit(w,a[f.currency],cost);return p0OfferLive(w,f)&&after!==null&&after.gte(floor[f.currency]);};
+   let f=null;
+   if(labMode==='dp60'){const seq=[{group:'PelleDestructionUpgrade',id:49}];for(const wanted of seq){f=dp.find(x=>x.group===wanted?.group&&x.id===wanted?.id&&p0Cost(w,x).eq('1e60')&&can(x))??null;if(f)break;}}
+   if(!f&&(labMode==='cheap'||labMode==='allshop'||labMode==='dp60'))f=dp.find(x=>p0Cost(w,x).lte('1e58')&&can(x))??null;
+   if(!f&&(labMode==='allshop'||labMode==='dp60'&&stage2Paid(w,j)))f=[1,2,3,4,5].map(id=>({kind:'eu',id,currency:'cp'})).filter(can).sort((a,b)=>p0Cost(w,a).cmp(p0Cost(w,b)))[0]??null;
+   if(f){p0Transact(w,k,f,guard,floor,storage);p0Notice('LAB reviewed comparison purchase');return true;}
+  }
+  const high=labMode?{handled:false,reviewed:true}:p89HighOfferStep(w,p,j,dp,q,k,guard,floor,storage);if(high.handled)return true;
+  if(!labMode&&(((dp.length||p0Read(storage,p90HighTwoKey(w,j)))&&!high.reviewed)||vCandidate||shop||laterCD)){p0Notice('신규 성장 후보 검토 후 최대 구매',{dp:dp.map(f=>[f.group,f.id]),v:vCandidate,shop:!!shop,laterCD});return true;}
   // Buy one from the cheapest remaining native cost; re-evaluate every tick.
   // The maximum is the remaining affordable quantity above protected old wallets.
   const offers=['cp','dp'].map(c=>p0NextSkill(w,c,floor)).filter(Boolean).sort((a,b)=>p0Cost(w,a).cmp(p0Cost(w,b)));
@@ -6393,6 +6455,225 @@ function p0Allocation(w,p,j,storage=localStorage){
 }
 'use strict';
 // Review prototype only. No production binding, no actual grants, no native action by default.
+
+// Pure proof validator. No game access, production binding, authorization or action.
+const SECOND_ENTRY_POLICY='AD-SECOND-ENTRY-PROOF-V1';
+function reviewSecondEntry(p,D){
+ const fail=reason=>({allow:false,reason,authority:false});
+ try{
+  if(p?.policy!==SECOND_ENTRY_POLICY||p.ordinal!==2||p.beforeCount!==563||p.paidDelta!==7||p.respec!==false||p.nativeSource!==true||typeof p.seedHash!=='string'||!/^[a-f0-9]{64}$/.test(p.seedHash)||!Array.isArray(p.replicates)||p.replicates.length<2)return fail('scope');
+  const hashes=new Set(), rows=[];
+  for(const r of p.replicates){
+   if(!/^[a-f0-9]{64}$/.test(r.recoveryHash??'')||hashes.has(r.recoveryHash)||r.seedHash!==p.seedHash||r.exactNativeHandoff!==true||!Array.isArray(r.grids)||r.grids.length<2)return fail('independent-native-proof');hashes.add(r.recoveryHash);
+   const grids=new Set();for(const g of r.grids){
+    if(!Number.isSafeInteger(g.stepMs)||g.stepMs<250||g.stepMs>60000||grids.has(g.stepMs)||!Array.isArray(g.windows)||g.windows.length!==3)return fail('grid');grids.add(g.stepMs);let material=false;
+    for(let i=0;i<3;i++){
+     const w=g.windows[i],seconds=[21600,43200,86400][i];if(w.seconds!==seconds||!Array.isArray(w.delays)||!w.delays.length)return fail('wall-window');
+     const e=w.entry,s=w.stay,all=[e,s,...w.delays];
+     if(!all.every(a=>a?.native===true&&a.protected===true&&a.walletChecked===true&&a.errors===0&&a.seedHash===p.seedHash&&a.seconds===seconds&&Number.isSafeInteger(a.count)&&a.count>=563&&['netCP','netDP'].every(k=>D(a[k]).isFinite()&&D(a[k]).gt(0))))return fail('receipt');
+     if(s.paidEvents!==0||s.count!==563||e.paidEvents!==1||e.paidDelta!==7||e.entryAt!==0||e.recovered!==true||e.count<570||e.respec!==false||e.passiveWitnessVerified!==true||e.EU8!==true||e.D49!==true||!Number.isSafeInteger(e.recoverySeconds)||e.recoverySeconds<=0||e.recoverySeconds>1800)return fail('entry-or-stay');
+     if(!w.delays.every(a=>a.paidEvents===1&&a.paidDelta===7&&a.respec===false&&a.recovered===true&&a.passiveWitnessVerified===true&&a.EU8===true&&a.D49===true&&Number.isSafeInteger(a.entryAt)&&a.entryAt>0&&a.entryAt<seconds&&Number.isSafeInteger(a.recoverySeconds)&&a.recoverySeconds>0&&a.entryAt+a.recoverySeconds<seconds&&a.count>=570))return fail('delay-proof');
+     const cp=D(e.netCP).div(D(s.netCP)),dp=D(e.netDP).div(D(s.netDP));if(cp.lt(1)||dp.lt(1))return fail('stay-outperforms');if(cp.gte(1.2)&&dp.gte(1.2))material=true;
+     for(const a of w.delays){
+      const atLeast=D(a.netCP).gte(e.netCP)&&D(a.netDP).gte(e.netDP)&&a.count>=e.count;
+      const strictly=D(a.netCP).gt(e.netCP)||D(a.netDP).gt(e.netDP)||a.count>e.count;
+      if(atLeast&&strictly)return fail('later-entry-dominates');
+      const tradeoff=(a.count<e.count&&(D(a.netCP).gt(e.netCP)||D(a.netDP).gt(e.netDP)))||(a.count>e.count&&(D(a.netCP).lt(e.netCP)||D(a.netDP).lt(e.netDP)))||(D(a.netCP).gt(e.netCP)&&D(a.netDP).lt(e.netDP))||(D(a.netCP).lt(e.netCP)&&D(a.netDP).gt(e.netDP));
+      if(tradeoff){const goalOK=z=>z.goalNativeProof===true&&z.goalHistoryUnchanged===true&&z.goalPaidEvents===1&&Number.isSafeInteger(z.goalCount)&&z.goalCount>=1000&&Number.isFinite(z.goal1000Seconds)&&z.goal1000Seconds>0&&/^[a-f0-9]{64}$/.test(z.goalEvidenceHash??'');if(!goalOK(e)||!goalOK(a)||e.goal1000Seconds>a.goal1000Seconds)return fail('target-tradeoff-needs-evidence');}
+     }
+     rows.push({stepMs:g.stepMs,seconds,cpRatio:String(cp),dpRatio:String(dp),count:e.count});
+    }
+    if(!material)return fail('no-material-gain');
+   }
+  }
+  return {allow:true,reason:'replicated-native-dominance-or-verified-earlier-target',authority:false,rows};
+ }catch(_){return fail('proof-exception');}
+}
+function checkSecondGrant(grant,state,D,now){
+ const fail=reason=>({allow:false,reason,authority:false});
+ try{
+  if(grant?.policy!==SECOND_ENTRY_POLICY||grant.ordinal!==2||grant.maxEntries!==1||grant.respec!==false||grant.count!==563||grant.expectedDelta!==7||typeof grant.id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(grant.id)||!Number.isSafeInteger(now)||!Number.isSafeInteger(grant.issuedAt)||!Number.isSafeInteger(grant.expiresAt)||now<grant.issuedAt||now>=grant.expiresAt||grant.expiresAt-grant.issuedAt>3600000)return fail('grant-scope');
+  if(state?.eligible!==true||state.owner!==true||state.nativeSaveReady!==true||state.noOtherAction!==true||state.recoveryReady!==true||state.fault!==false||state.count!==563||state.priorPaidBefore!==562||state.priorPaidAfter!==563||state.priorPaidEvents!==1||state.priorPaidVerified!==true||state.masteryPreserveReady!==true||state.EU8!==false||state.D49!==false)return fail('native-state');
+  if(typeof state.origin!=='string'||!state.origin.length||!Number.isSafeInteger(state.slot)||state.slot<0||!/^[a-f0-9]{64}$/.test(state.profileHash??'')||!/^[a-f0-9]{64}$/.test(state.paidHistoryHash??''))return fail('state-identity');for(const k of ['origin','slot','profileHash','paidHistoryHash','heldCP','heldDP'])if(state[k]!==grant[k])return fail('state-binding');
+  for(const k of ['quoteCP','quoteDP']){const v=D(state[k]),bal=D(state[k==='quoteCP'?'heldCP':'heldDP']),lo=D(grant.quoteMin[k]),hi=D(grant.quoteMax[k]);if(![v,bal,lo,hi].every(x=>x.isFinite())||bal.lt(0)||!v.gt(0)||!lo.gt(0)||hi.lt(lo)||v.lt(lo)||v.gt(hi)||!bal.plus(v).gt(bal)||bal.plus(v).lt('1e60'))return fail('threshold-envelope');}
+  const am=D(state.AM),amin=D(grant.amMin),amax=D(grant.amMax);if(![am,amin,amax].every(x=>x.isFinite())||!amin.gt(0)||amax.lt(amin)||am.lt(amin)||am.gt(amax)||grant.proof?.seedHash!==grant.seedHash||grant.verifiedProfile!==true)return fail('profile-proof');
+  return reviewSecondEntry(grant.proof,D);
+ }catch(_){return fail('grant-exception');}
+}
+
+
+
+
+// Review-only controller. Adapter supplies native proof and actual user-approved grant;
+// this module neither creates authorization nor accesses a game/PC or deployment.
+function createSecondEntryController(adapter,D){
+ let busy=false;
+ return Object.freeze({async tick(grant){
+  if(busy)return {state:'busy',authority:false};busy=true;let intent=null;
+  try{
+   const state=await adapter.capture();let g=checkSecondGrant(grant,state,D,adapter.clock());if(!g.allow)return {state:'hold',reason:g.reason,authority:false};
+   const old=await adapter.read(grant.id);if(old)return {state:'reconcile-only',reason:old.phase,authority:false};
+   const backup=await adapter.backup(state,grant);if(backup?.verified!==true||backup.sameProfile!==true||backup.durable!==true||typeof backup.id!=='string')return {state:'hold',reason:'backup-unverified',authority:false};
+   const fresh=await adapter.capture();g=checkSecondGrant(grant,fresh,D,adapter.clock());if(!g.allow||!await adapter.sameProtected(state,fresh))return {state:'hold',reason:'post-backup-state-changed',authority:false};
+   intent={v:2,ordinal:2,id:grant.id,phase:'intent',at:adapter.clock(),before:563,expectedAfter:570,respec:false,origin:fresh.origin,slot:fresh.slot,profileHash:fresh.profileHash,paidHistoryHash:fresh.paidHistoryHash,backupId:backup.id,quoteCP:fresh.quoteCP,quoteDP:fresh.quoteDP,proofSeedHash:grant.seedHash};
+   if(!await adapter.claim(intent))return {state:'reconcile-only',reason:'already-claimed',authority:false};
+   const last=await adapter.capture();g=checkSecondGrant(grant,last,D,adapter.clock());if(!g.allow||!await adapter.sameProtected(fresh,last)){await adapter.finish({...intent,phase:'blocked-after-claim'});return {state:'reconcile-only',reason:'pre-entry-state-changed',authority:false};}
+   // Only adapter can execute explicitly authorized exact native ordinary entry. Never set respec.
+   const r=await adapter.executeNativeOnce(last,grant,intent);
+   if(r?.verifiedSave!==true||r?.paidReceipt?.ok!==true||r.paidReceipt.positiveBoth!==true||r.paidReceipt.deltaCount!==7||r.paidEvents!==1||r.count!==570||r.respec!==false||r.recoveryHandoff!==true||r.stage2ReceiptBound!==true||typeof r.receiptId!=='string')throw Error('native-stage2-receipt-unverified');
+   if(!await adapter.finish({...intent,phase:'confirmed',after:r.count,receiptId:r.receiptId}))throw Error('durable-completion-unverified');
+   return {state:'confirmed',count:r.count,receiptId:r.receiptId,authority:false};
+  }catch(e){if(intent){try{await adapter.finish({...intent,phase:'uncertain',reason:String(e.message??e)});}catch(_){}}return {state:'reconcile-only',reason:String(e.message??e),authority:false};}
+  finally{busy=false}
+ }});
+}
+
+
+
+// Source-bounded offline native count observation, not a paid receipt or replay permission.
+function classifyOfflinePassive(a,b){
+ const no=reason=>({ok:false,reason,authority:false});
+ try{
+  if(!a||!b||!a.diskVerified||!b.diskVerified||!a.noPending||!b.noPending||!a.eu8||!b.eu8||!a.pack||!b.pack||a.origin!==b.origin||a.slot!==b.slot||a.paidReceiptId!==b.paidReceiptId||a.history!==b.history||a.CP!==b.CP||a.DP!==b.DP)return no('identity-wallet-disk');
+  if(a.alphaStage!==0||b.alphaStage!==0||a.divinity||b.divinity||a.divineConversion!==1||b.divineConversion!==1||a.disabledPostReality||b.disabledPostReality||a.bestMs!==b.bestMs||!Number.isFinite(a.bestMs)||a.bestMs<1)return no('unsupported-multiplier-profile');
+  if(!Number.isSafeInteger(a.count)||!Number.isSafeInteger(b.count)||b.count<a.count||!Number.isFinite(a.realMs)||!Number.isFinite(b.realMs)||b.realMs<a.realMs||!Number.isFinite(a.effectiveTess)||!Number.isFinite(b.effectiveTess)||b.effectiveTess<a.effectiveTess||a.effectiveTess<0||![a.part,b.part].every(x=>Number.isFinite(x)&&x>=0&&x<1))return no('native-boundary');
+  const mult=(t,c)=>Math.floor(1+Math.pow(Math.log10(Math.min(t,1e3)*Math.max(Math.log10(t)-2,1)+1),Math.log10(c+1)));
+  const dt=b.realMs-a.realMs,interval=Math.max(1000,10*a.bestMs),delta=b.count-a.count,mass=delta+b.part-a.part,lo=dt*mult(a.effectiveTess,a.count)/interval,hi=dt*mult(b.effectiveTess,b.count)/interval,tol=1e-7*Math.max(1,hi);
+  if(![mass,lo,hi].every(Number.isFinite)||mass<lo-tol||mass>hi+tol)return no('outside-native-passive-bound');
+  return {ok:true,kind:'source-bounded-offline-passive',delta,realMs:dt,mass,lower:lo,upper:hi,paidEvents:0,exactIndividualEvents:false,authority:false};
+ }catch(_){return no('invalid-proof');}
+}
+
+
+
+
+// Review-only passive count journal. Paid history/receipt is immutable;
+// no paid reset is authorized. Native observer and disk verification are separate.
+function openPassiveJournal(storage,key,anchor){
+ const eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b),same=(a,b)=>a?.origin===b?.origin&&a?.slot===b?.slot&&a?.history===b?.history&&a?.paidReceiptId===b?.paidReceiptId;
+ const okState=s=>s&&Number.isSafeInteger(s.count)&&s.count>=anchor.paidCount&&same(s,anchor)&&s.eu8===true;
+ const ckey=key+':offline-checkpoint';let checkpointRaw=storage.getItem(ckey),checkpoint=checkpointRaw===null?null:JSON.parse(checkpointRaw);
+ let persisted=storage.getItem(key);let q=persisted===null?{v:1,anchor,pending:null,executed:[],committed:[],count:anchor.paidCount,seq:0}:JSON.parse(persisted);
+ if(q.v!==1||!eq(q.anchor,anchor)||!Number.isSafeInteger(q.count)||!Number.isSafeInteger(q.seq)||!Array.isArray(q.executed)||!Array.isArray(q.committed))throw Error('passive journal identity');
+ function put(next){if(storage.getItem(key)!==persisted)throw Error('passive journal external change');const raw=JSON.stringify(next);storage.setItem(key,raw);if(storage.getItem(key)!==raw)throw Error('passive journal readback');persisted=raw;q=next;}
+ if(persisted===null)put(q);
+ function before(s,amount,part){if(q.pending)throw Error('unresolved passive intent');if(!okState(s)||s.count!==q.count||!Number.isSafeInteger(amount)||amount<1||!Number.isFinite(part)||Math.floor(part)!==amount)throw Error('native passive evidence');const e={seq:q.seq+1,before:s.count,after:s.count+amount,amount,part,CP:s.CP,DP:s.DP};put({...q,pending:e});return e;}
+ function after(s,e){if(!q.pending||!eq(q.pending,e)||!okState(s)||s.count!==e.after||s.CP!==e.CP||s.DP!==e.DP)throw Error('passive effect mismatch');put({...q,pending:null,count:e.after,seq:e.seq,executed:[...q.executed,e]});}
+ function reconcile(live,disk){
+  if(!okState(live)||!okState(disk)||live.count!==disk.count||live.CP!==disk.CP||live.DP!==disk.DP)return {ok:false,reason:'disk-not-ready',authority:false};
+  if(q.pending){const e=q.pending;if(live.count===e.before&&live.CP===e.CP&&live.DP===e.DP){put({...q,pending:null});return {ok:true,reconciled:'not-executed',authority:false};}if(live.count===e.after&&live.CP===e.CP&&live.DP===e.DP){put({...q,pending:null,count:e.after,seq:e.seq,executed:[...q.executed,e]});}else return {ok:false,reason:'ambiguous-intent',authority:false};}
+  if(live.count!==q.count)return {ok:false,reason:'unwitnessed-count',authority:false};
+  const committed=q.committed.concat(q.executed);let count=anchor.paidCount,seq=0;
+  for(const e of committed){if(e.seq!==++seq||e.before!==count||e.after!==e.before+e.amount||!Number.isSafeInteger(e.amount)||e.amount<1)return {ok:false,reason:'event-chain',authority:false};if(e.kind==='offline-native-bound'){const p=classifyOfflinePassive(e.beforeCheckpoint,e.afterCheckpoint);if(!p.ok||p.delta!==e.amount||p.exactIndividualEvents!==false||p.paidEvents!==0||e.beforeCheckpoint.count!==e.before||e.afterCheckpoint.count!==e.after||!same(e.beforeCheckpoint,anchor)||!same(e.afterCheckpoint,anchor))return {ok:false,reason:'offline-chain',authority:false};}else if(e.amount!==Math.floor(e.part))return {ok:false,reason:'event-chain',authority:false};count=e.after;}
+  if(count!==q.count||seq!==q.seq)return {ok:false,reason:'count-chain',authority:false};
+  if(q.executed.length)put({...q,executed:[],committed});return {ok:true,count:q.count,verifiedEvents:q.committed.length,authority:false};
+ }
+ function recordCheckpoint(a){if(q.pending||q.executed.length||!okState(a)||a.count!==q.count||a.diskVerified!==true||a.noPending!==true)return false;if(storage.getItem(ckey)!==checkpointRaw)return false; const raw=JSON.stringify(a);storage.setItem(ckey,raw);if(storage.getItem(ckey)!==raw)return false;checkpointRaw=raw;checkpoint=a;return true;}
+ function adoptOffline(b){const no=reason=>({ok:false,reason,authority:false});if(!checkpoint||storage.getItem(ckey)!==checkpointRaw||q.pending||q.executed.length||!okState(b)||!same(checkpoint,anchor)||checkpoint.count!==q.count)return no('missing-exact-durable-checkpoint');const proof=classifyOfflinePassive(checkpoint,b);if(!proof.ok)return proof;if(proof.delta===0)return recordCheckpoint(b)?{...proof,checkpoint:true}:no('checkpoint-write');const e={kind:'offline-native-bound',seq:q.seq+1,before:q.count,after:b.count,amount:proof.delta,beforeCheckpoint:checkpoint,afterCheckpoint:b,proof};put({...q,count:b.count,seq:e.seq,committed:[...q.committed,e]});if(!recordCheckpoint(b))return no('checkpoint-write-after-proof');return proof;}
+ return {before,after,reconcile,recordCheckpoint,adoptOffline,checkpoint:()=>structuredClone(checkpoint),status:()=>structuredClone(q)};
+}
+
+
+
+
+// Review-only runtime adapter. No game connection by default. Never replays native count.
+function createPassiveRecoveryRuntime({storage,key,anchor,adapter}){
+ const store=openPassiveJournal(storage,key,anchor);let installed=false,queued=false,committing=false,fault=null;let native=null,wrapper=null;
+ const mark=e=>{fault=String(e?.message??e);try{adapter.hold(fault)}catch(_){}};
+ const identity=()=>{const s=adapter.state();return s.origin===anchor.origin&&s.slot===anchor.slot&&s.history===anchor.history&&s.paidReceiptId===anchor.paidReceiptId&&s.count>=anchor.paidCount;};
+ const guard=()=>{try{const q=store.status();return !fault&&!queued&&!committing&&installed&&adapter.owner()&&identity()&&adapter.state().count===q.count&&!q.pending&&!q.executed.length;}catch(_){return false;}};
+ function captureCheckpoint(){try{const q=store.status();if(fault||queued||q.pending||q.executed.length||!adapter.owner()||!identity()||typeof adapter.offlineSnapshot!=='function')return false;const a=adapter.offlineSnapshot();return a?.diskVerified===true&&a.eu8===true&&a.noPending===true&&store.recordCheckpoint(a);}catch(_){return false;}}
+ function commit(){
+  queued=false;if(fault||committing)return false;
+  if(!adapter.owner()||!identity()){mark('passive identity/owner changed');return false;}
+  const q=store.status();if(q.pending){mark('ambiguous native passive pending');return false;}if(!q.executed.length)return true;
+  // Must occur after native tick stack returns, including lastUpdate write.
+  if(!adapter.canSave()||!adapter.tickCompleted()||!adapter.remainderValid()){return false;}
+  committing=true;
+  try{adapter.nativeSave();const proof=store.reconcile(adapter.state(),adapter.disk());if(!proof.ok){mark('native disk reconciliation '+proof.reason);return false;}captureCheckpoint();return true;}
+  catch(e){mark(e);return false;}finally{committing=false;}
+ }
+ const schedule=()=>{if(!queued&&!fault){queued=true;adapter.afterNativeStack(commit);}};
+ function install(target,method='add'){
+  if(installed)return target[method]===wrapper;
+  const desc=Object.getOwnPropertyDescriptor(target,method);native=target[method];if(typeof native!=='function'||!adapter.owner()||!identity())return false;
+  wrapper=function(amount,...rest){
+   const n=Number(amount);let e=null;
+   if(n!==0&&!fault){try{if(!adapter.owner()||!identity())throw Error('passive owner/identity changed');e=store.before(adapter.state(),n,adapter.part());}catch(ex){mark(ex);}}
+   // Native game remains owner: even if observation fails, invoke the original once,
+   // then block the automation, never suppress or replay natural game progression.
+   let r;try{r=Reflect.apply(native,this,[amount,...rest]);}catch(ex){mark(ex);throw ex;}
+   if(e){try{store.after(adapter.state(),e);schedule();}catch(ex){mark(ex);}}
+   return r;
+  };
+  try{Object.defineProperty(target,method,{...(desc??{configurable:true,writable:true}),value:wrapper});installed=target[method]===wrapper;return installed;}catch(e){mark(e);return false;}
+ }
+ function resume(){
+  if(!adapter.owner()||!identity())return false;
+  try{const live=adapter.state(),disk=adapter.disk(),q=store.status();if(live.count===anchor.paidCount&&q.count===anchor.paidCount&&!q.pending&&!q.executed.length){const same=disk&&disk.count===live.count&&disk.origin===anchor.origin&&disk.slot===anchor.slot&&disk.history===anchor.history&&disk.paidReceiptId===anchor.paidReceiptId&&disk.CP===live.CP&&disk.DP===live.DP;if(!same)mark('initial paid disk mismatch');if(same)captureCheckpoint();return !!same;}let proof=store.reconcile(live,disk);if(!proof.ok&&proof.reason==='unwitnessed-count'&&!q.pending&&!q.executed.length&&typeof adapter.offlineSnapshot==='function'){const a=adapter.offlineSnapshot();if(a?.diskVerified===true){const off=store.adoptOffline(a);if(off.ok)proof=store.reconcile(live,disk);else{mark('offline aggregate '+off.reason);return false;}}}if(!proof.ok){mark('resume '+proof.reason);return false;}captureCheckpoint();return true;}
+  catch(e){mark(e);return false;}
+ }
+ return Object.freeze({install,guard,reconcileOnly:resume,flush:commit,captureCheckpoint,status:()=>({journal:store.status(),fault,queued,committing,installed,authority:false})});
+}
+
+
+// Stage2 state, no sealed grant by default. Exact real receipt binds this route.
+let stage2Invocation=null,stage2PassiveRuntime=null,stage2PassiveId=null;
+function stage2Paid(w,j){try{return postGrowthScope()&&j?.stage2?.v===1&&j.stage2.ordinal===2&&j.stage2.respec===false&&j.stage2.plan==='D49-EU8-PRESERVE'&&autoReceiptUUID(j.stage2.grantId)&&/^[a-f0-9]{64}$/.test(j.stage2.proofSeedHash)&&j.before===563&&j.after===570&&j.paidReceipt?.ok===true&&j.paidReceipt.paidEvents===1&&j.paidReceipt.deltaCount===7&&j.paidReceipt.positiveBoth===true&&j.verifiedNativeSave===true&&j.p67Before?.respec===false&&j.paidAfter?.origin===p0Origin(w.player)&&j.paidAfter?.slot===w.GameStorage.currentSlot&&w.ExpansionPack.enslavedPack.isBought===true&&JSON.stringify(w.player.records.recentEndgames.map(a=>a.map(String)))===JSON.stringify(j.paidAfter.history);}catch(_){return false;}}
+// Stage2 offline safety: original native bulk DMD can award unpaid levels when its effective wallet is stale.
+// Record the initial native preferences, keep unsafe native actors off in the game save, and replace enabled DMD with exact paid source operations.
+const STAGE2_DMD_AUTOS=[['darkMatterDims','darkMatterDims'],['darkMatterDimsAscension','ascension'],['annihilation','annihilation']];
+function stage2DMDFlagVector(w,p){const flags={};for(const [actor,k] of STAGE2_DMD_AUTOS){const a=w.Autobuyer?.[actor],v=p.auto?.[k]?.isActive;if(!a||typeof v!=='boolean'||a.isActive!==v)throw Error('stage2 native DMD auto flag mismatch '+k);flags[k]=v;}return flags;}
+function stage2DMDManaged(w,j,storage=localStorage){try{const r=p0Read(storage,p0LaneKey(w,j,'dmd-auto-managed')),flags=stage2DMDFlagVector(w,w.player);return !!r&&r.v===1&&r.phase==='done'&&r.nativeSaveVerified===true&&r.grantId===j.stage2.grantId&&STAGE2_DMD_AUTOS.every(([,k])=>typeof r.before?.[k]==='boolean'&&r.after?.[k]===false&&flags[k]===false);}catch(_){return false;}}
+function stage2ManageDMDAutos(w,p,j,storage=localStorage){
+ if(!stage2Paid(w,j)||!stage2CountOK(w,p,j))return false;
+ if(stage2DMDManaged(w,j,storage))return true;
+ if(!safeNormal(p)||offlineRecoveryWait()||armBusy||timeSpendActive||w.GameStorage.canSave()!==true||postGrowthRuntime.pending||postGrowthRuntime.reconcilePending)return false;
+ const k=p0LaneKey(w,j,'dmd-auto-managed'),flags=stage2DMDFlagVector(w,p),previous=p0Read(storage,k);
+ const guard=()=>stage2Paid(w,j)&&stage2CountOK(w,p,j)&&safeNormal(p)&&w.GameStorage.canSave()===true&&!armBusy&&!timeSpendActive&&!offlineRecoveryWait();
+ if(!guard())return false;
+ if(previous&&(!['intent','done'].includes(previous.phase)||previous.v!==1||previous.grantId!==j.stage2.grantId||STAGE2_DMD_AUTOS.some(([,id])=>typeof previous.before?.[id]!=='boolean'||previous.after?.[id]!==false)))throw Error('stage2 DMD managed receipt mismatch');
+ const before=previous?.before??flags,after=Object.fromEntries(STAGE2_DMD_AUTOS.map(([,id])=>[id,false]));
+ const protectedState=()=>JSON.stringify([p.endgames,String(w.Currency.celestialPoints.value),String(w.Currency.doomedParticles.value),p.records.recentEndgames.map(a=>a.map(String))]);
+ const otherAutos=()=>{const a=JSON.parse(JSON.stringify(p.auto));for(const [,id] of STAGE2_DMD_AUTOS)delete a[id].isActive;return JSON.stringify(a);};
+ const identity=protectedState(),other=otherAutos();p0Save(w,storage);
+ const oldDisk=p0Disk(w,storage);if(STAGE2_DMD_AUTOS.some(([,id])=>oldDisk.auto?.[id]?.isActive!==flags[id]))throw Error('stage2 DMD initial flags disk mismatch');
+ const row={v:1,grantId:j.stage2.grantId,phase:'intent',before,after,priorFlags:flags};p0Put(storage,k,row);
+ if(!guard())return false;
+ for(const [actor,id] of STAGE2_DMD_AUTOS){if(p.auto[id].isActive)w.Autobuyer[actor].isActive=false;}
+ const live=stage2DMDFlagVector(w,p);if(STAGE2_DMD_AUTOS.some(([,id])=>live[id]!==false)||identity!==protectedState()||other!==otherAutos()||!guard())throw Error('stage2 DMD managed flag receipt mismatch');
+ p0Save(w,storage);const disk=p0Disk(w,storage);if(STAGE2_DMD_AUTOS.some(([,id])=>disk.auto?.[id]?.isActive!==false))throw Error('stage2 native DMD offline flag disk mismatch');
+ p0Put(storage,k,{...row,phase:'done',nativeSaveVerified:true});p0Save(w,storage);return stage2DMDManaged(w,j,storage);
+}
+function stage2DMDReplacementEnabled(w,j,storage=localStorage){try{return stage2DMDManaged(w,j,storage)&&p0Read(storage,p0LaneKey(w,j,'dmd-auto-managed')).before.darkMatterDims===true;}catch(_){return false;}}
+let stage2SaveHook=null;
+function stage2NoPending(w,j){try{const a=p0Read(localStorage,p0LaneKey(w,j,'allocation')),m=p0Read(localStorage,p0LaneKey(w,j,'mastery')),s=p0Read(localStorage,p0LaneKey(w,j,'recovery')),ledger=p0Read(localStorage,'AD-v46-post-purchase-v1:'+j.stage2.grantId),health=postGrowthRuntime.controller?.health?.();return stage2DMDManaged(w,j,localStorage)&&!roadmapLaitelaPending(w,w.player,localStorage)&&!a?.pending&&!m?.pending&&s?.phase!=='transfer-intent'&&!ledger?.pending&&!postGrowthRuntime.pending&&!postGrowthRuntime.reconcilePending&&!postGrowthRuntime.error&&(!health||(!health.purchasePending&&!health.armPending&&!health.error))&&!armBusy&&!armSaveBoundary&&!timeSpendActive;}catch(_){return false;}}
+function stage2WrapNativeSave(w){const S=w.GameStorage;if(stage2SaveHook)return stage2SaveHook.target===S&&S.save===stage2SaveHook.wrapper;const desc=Object.getOwnPropertyDescriptor(S,'save'),native=S.save;if(typeof native!=='function')return false;function observedSave(...args){const value=Reflect.apply(native,this,args);try{stage2PassiveRuntime?.captureCheckpoint?.();}catch(_){}return value;}Object.defineProperty(S,'save',{...(desc??{configurable:true,writable:true}),value:observedSave});stage2SaveHook={target:S,wrapper:observedSave};return S.save===observedSave;}
+let stage2OfflineArmProbe=null;
+function stage2OfflineArmReady(w,j,old){
+ try{const p=w.player,lane=JSON.stringify([JSON.stringify([p.records.gameCreatedTime,p.records.fullGameCompletions]),w.GameStorage.currentSlot,j.after,j.stage2.grantId]),key=JSON.stringify([lane,old.count,old.checkpoint?.realMs??null]);
+ if(stage2OfflineArmProbe?.key===key)return stage2OfflineArmProbe.ready===true;
+ const state={key,ready:false,pending:true,reason:'checking durable native Armageddon head'};stage2OfflineArmProbe=state;
+ if(!indexedDB){state.pending=false;state.reason='durable arm store unavailable';return false;}
+ const probe=new Promise((resolve,reject)=>{const req=indexedDB.open('AD-v46-arm-journal-v1',1);let missing=false;
+  req.onupgradeneeded=()=>{missing=true;req.transaction?.abort();};req.onerror=()=>reject(Error(missing?'durable arm store absent':String(req.error??'durable arm read error')));req.onblocked=()=>reject(Error('durable arm store blocked'));req.onsuccess=()=>{const db=req.result;try{const tx=db.transaction(['heads','runs'],'readonly'),h=tx.objectStore('heads').get(lane);let verified=false,why='durable arm head invalid';h.onsuccess=()=>{const head=h.result??null;if(head===null){verified=true;why='no durable arm head';return;}if(head.phase!=='done'||typeof head.key!=='string'||!head.key){why='durable arm intent pending or invalid';return;}const q=tx.objectStore('runs').get(head.key);q.onsuccess=()=>{verified=!!q.result&&q.result.phase==='done'&&JSON.stringify(q.result)===JSON.stringify(head);why=verified?'durable arm done receipt matches':'durable arm receipt mismatch';};};tx.oncomplete=()=>{db.close();resolve({verified,why});};tx.onerror=()=>{db.close();reject(tx.error??Error('durable arm read error'));};tx.onabort=()=>{db.close();reject(tx.error??Error('durable arm read abort'));};}catch(e){db.close();reject(e);}};});
+ probe.then(r=>{if(stage2OfflineArmProbe!==state)return;state.pending=false;state.ready=r.verified===true;state.reason=r.why;record('stage2_offline_arm_probe',{verified:state.ready,reason:state.reason});}).catch(e=>{if(stage2OfflineArmProbe!==state)return;state.pending=false;state.ready=false;state.reason=String(e?.message??e);record('stage2_offline_arm_probe',{verified:false,reason:state.reason});});
+ return false;
+ }catch(_){return false;}
+}
+function stage2EnsurePassive(w,j){try{
+ if(!stage2Paid(w,j))return false;
+ const C=w.Currency,S=w.GameStorage,id=j.p0ReceiptId,anchor={origin:j.paidAfter.origin,slot:j.paidAfter.slot,history:JSON.stringify(j.paidAfter.history),paidReceiptId:id,paidCount:570};
+ if(stage2PassiveRuntime){if(stage2PassiveId!==id)return false;const ok=stage2PassiveRuntime.guard()||stage2PassiveRuntime.flush();if(ok)stage2PassiveRuntime.captureCheckpoint();return ok;}
+ const state=()=>({origin:p0Origin(w.player),slot:S.currentSlot,history:JSON.stringify(w.player.records.recentEndgames.map(a=>a.map(String))),paidReceiptId:id,eu8:w.EndgameUpgrade(8).isBought===true,count:w.player.endgames,CP:String(C.celestialPoints.value),DP:String(C.doomedParticles.value)}),disk=()=>{const d=p0Disk(w,localStorage);return d?{origin:p0Origin(d),slot:S.currentSlot,history:JSON.stringify(d.records.recentEndgames.map(a=>a.map(String))),paidReceiptId:id,eu8:(d.endgame.upgradeBits&(1<<8))!==0,count:d.endgames,CP:String(d.endgame.celestialPoints),DP:String(d.endgame.doomedParticles)}:null;};
+ const offlineSnapshot=()=>{const p=w.player,q=state(),d=disk(),diskVerified=resetNativePersisted(p)&&d&&d.count===q.count&&d.CP===q.CP&&d.DP===q.DP&&d.history===q.history;return {...q,diskVerified:!!diskVerified,noPending:stage2NoPending(w,j),pack:w.ExpansionPack.enslavedPack.isBought,alphaStage:w.Alpha.currentStage,divinity:w.DivinityMilestone.firstDivine.isReached,divineConversion:w.DivineDimensions.conversionFormula1.toNumber(),disabledPostReality:p.disablePostReality,bestMs:p.records.bestEndgame.realTime,realMs:p.records.thisEndgame.realTime,effectiveTess:w.Tesseracts.effectiveCount,part:p.endgame.partEndgamed};};
+ const key='AD-stage2-native-passive-v1:'+j.stage2.grantId,old=p0Read(localStorage,key);if(old&&w.player.endgames>old.count){if(old.pending||old.executed?.length||!stage2NoPending(w,j)||!stage2OfflineArmReady(w,j,old)||S.canSave()!==true)return false;if(!resetNativePersisted(w.player))p0Save(w,localStorage);}
+ const rt=createPassiveRecoveryRuntime({storage:localStorage,key,anchor,adapter:{state,disk,offlineSnapshot,owner:()=>postGrowthScope()&&stage2Paid(w,readResetJournal()),part:()=>w.player.endgame.partEndgamed,afterNativeStack:f=>queueMicrotask(f),canSave:()=>S.canSave()===true,tickCompleted:()=>Number.isFinite(w.player.lastUpdate),remainderValid:()=>w.player.endgame.partEndgamed>=0&&w.player.endgame.partEndgamed<1,nativeSave:()=>p0Save(w,localStorage),hold:reason=>record('stage2_passive_hold',{reason})}});
+ if(!rt.install(C.endgames,'add'))return false;stage2PassiveRuntime=rt;stage2PassiveId=id;if(!rt.reconcileOnly()||!rt.guard()||!stage2WrapNativeSave(w))return false;rt.captureCheckpoint();return true;
+ }catch(e){record('stage2_passive_hold',{reason:String(e?.message??e)});return false;}}
+function stage2CountOK(w,p,j){return stage2Paid(w,j)&&stage2PassiveId===j.p0ReceiptId&&stage2PassiveRuntime?.guard()===true&&w.player===p&&p.endgames>=570;}
+function stage2PriorReady(w,p,j){try{if(p.endgames!==563||j?.before!==562||j?.after!==563||j.paidReceipt?.paidEvents!==1||j.paidReceipt?.ok!==true||!j.verifiedNativeSave||!roadmapPaidRecoveryContext(w,p,j,x=>p0D(w,x)))return false;const a=p0Read(localStorage,p0LaneKey(w,j,'allocation')),m=p0Read(localStorage,p0LaneKey(w,j,'mastery')),r=p0Read(localStorage,p0LaneKey(w,j,'recovery'));return a?.done===true&&!a.pending&&m?.done===true&&!m.pending&&r?.phase==='done'&&r.verifiedGrowth===true&&postGrowthRuntime.active===true&&!postGrowthRuntime.error&&!postGrowthRuntime.pending&&postGrowthRuntime.controller?.health?.().controllerReady===true&&postGrowthRuntime.controller?.health?.().purchasePending===false&&postGrowthRuntime.controller?.health?.().armPending===false;}catch(_){return false;}}
+
 const BOT_POLICY = 'AD-AUTO-ENTRY-ONE-V1';
 function reviewEntryForecast(proof, D){
  if(proof?.policy==='AD-AUTO-ENTRY-REPLICATED-MILESTONE-V2')return reviewReplicatedMilestoneForecast(proof,D);
@@ -6449,6 +6730,7 @@ function reviewReplicatedMilestoneForecast(proof,D){
  }catch(_){return fail('replicated-proof-exception')}
 }
 function checkGrant(grant,state,D,now){
+ if(grant?.policy===SECOND_ENTRY_POLICY)return checkSecondGrant(grant,state,D,now);
  const fail=reason=>({allow:false,reason});
  try{
  if(grant?.policy!==BOT_POLICY||grant.maxEntries!==1||typeof grant.id!=='string'||!grant.id.match(/^[0-9a-f-]{36}$/i)||!Number.isSafeInteger(grant.issuedAt)||!Number.isSafeInteger(grant.expiresAt)||now<grant.issuedAt||now>=grant.expiresAt||grant.expiresAt-grant.issuedAt>3600000)return fail('grant-invalid-or-expired');
@@ -6518,15 +6800,23 @@ function autoNativeEntryGate(w,p){
   return postGrowthScope()&&p0ObserveAllowed(w,p)&&w.player===p&&key(p)===cycle&&w.isEndgameAvailable()===true&&w.player.endgame.respec===false&&
    (!marker||marker.phase==='done')&&!armBusy&&!armSaveBoundary&&!timeJob&&!timeSpendActive&&!roadmapGGPreviewBusy()&&!roadmapGGMultiPriority(Date.now())&&!offlineRecoveryWait()&&
    !roadmapSpecialMode(w,p)&&monitorEnabled===true&&!criticalReceiptError&&(!sj||sj.status==='complete')&&j?.status!=='pending'&&
-   p.endgames===562&&j?.status==='confirmed'&&j.after===p.endgames&&w.Pelle.isDoomed===true&&p.celestials.pelle.galaxyGenerator.phase===5&&w.ImaginaryUpgrade(25).isBought===true&&w.PelleRifts.all.every(r=>r.reducedTo>=2);
+   (p.endgames===562||stage2PriorReady(w,p,j))&&j?.status==='confirmed'&&j.after===p.endgames&&w.Pelle.isDoomed===true&&p.celestials.pelle.galaxyGenerator.phase===5&&w.ImaginaryUpgrade(25).isBought===true&&w.PelleRifts.all.every(r=>r.reducedTo>=2);
  }catch(_){return false;}
 }
 async function autoEntryHash(x){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(x))))).map(v=>v.toString(16).padStart(2,'0')).join('');}
+function autoEntryNativeSets(e){
+ const groups=['achievements','alchemy','celestials','imaginaryUpgrades','perks','realityUpgrades','strikes','upgrades'];
+ const p=e?.expansionPacks,d=e?.pelleDestruction;
+ if(!p||typeof p.areUnlocked!=='boolean'||!d||JSON.stringify(Object.keys(d).sort())!==JSON.stringify(groups))throw Error('native entry profile shape mismatch');
+ const set=(v,kind)=>{if(Object.prototype.toString.call(v)!=='[object Set]')throw Error('native entry profile set missing');const a=Array.from(v);if(a.some(x=>kind==='id'?!Number.isSafeInteger(x)||x<0:typeof x!=='string'||!x.length))throw Error('native entry profile member invalid');return kind==='id'?a.sort((x,y)=>x-y):a.sort();};
+ return ['native-profile-sets-v2',p.areUnlocked,set(p.boughtPacks,'pack'),groups.map(k=>[k,set(d[k],'id')])];
+}
+
 async function autoEntryCapture(w){
- const q=w.player,g=q.celestials.pelle,C=w.Currency,S=w.GameStorage;const profileHash=await autoEntryHash([g.rebuyables,Array.from(q.breakEternityRebuyables),Array.from(q.breakEternityUpgrades),Array.from(q.endgameMasteries.masteries),Array.from(q.endgameMasteries.permanentMasteries),g.divinities,g.galaxyGenerator.phase,Array.from(g.upgrades??[]),q.endgame.rebuyables,q.endgame.upgradeBits,q.endgame.expansionPacks,q.endgame.pelleDestruction,[q.endgameMasteries.ggBought,q.endgameMasteries.cpBought,q.endgameMasteries.dpBought,String(q.endgameMasteries.skills)],w.Glyphs.active.map(v=>v?[v.id,v.type,String(v.level),v.strength]:null),w.Tesseracts.bought,w.Tesseracts.effectiveCount,w.PelleRifts.all.map(v=>v.reducedTo),w.Alpha.isDestroyed===true]);
+ const q=w.player,g=q.celestials.pelle,C=w.Currency,S=w.GameStorage;const profileHash=await autoEntryHash([g.rebuyables,Array.from(q.breakEternityRebuyables),Array.from(q.breakEternityUpgrades),Array.from(q.endgameMasteries.masteries),Array.from(q.endgameMasteries.permanentMasteries),g.divinities,g.galaxyGenerator.phase,Array.from(g.upgrades??[]),q.endgame.rebuyables,q.endgame.upgradeBits,autoEntryNativeSets(q.endgame),[q.endgameMasteries.ggBought,q.endgameMasteries.cpBought,q.endgameMasteries.dpBought,String(q.endgameMasteries.skills)],w.Glyphs.active.map(v=>v?[v.id,v.type,String(v.level),v.strength]:null),w.Tesseracts.bought,w.Tesseracts.effectiveCount,w.PelleRifts.all.map(v=>v.reducedTo),w.Alpha.isDestroyed===true]);
  const paidHistoryHash=await autoEntryHash(q.records.recentEndgames.map(a=>a.map(String)));
- const gate=autoNativeEntryGate(w,q);
- return {eligible:gate,owner:window.__AD_EE35_TAB_GATE__==='owner',nativeSaveReady:S.canSave()===true,noOtherAction:gate,recoveryReady:w.Pelle.isDoomed===true&&g.galaxyGenerator.phase===5&&w.ImaginaryUpgrade(25).isBought===true&&w.PelleRifts.all.every(r=>r.reducedTo>=2),fault:!!p0HookFault,count:q.endgames,origin:p0Origin(q),slot:S.currentSlot,profileHash,paidHistoryHash,AM:String(C.antimatter.value),quoteCP:String(w.gainedCelestialPoints()),quoteDP:String(w.gainedDoomedParticles()),heldCP:String(C.celestialPoints.value),heldDP:String(C.doomedParticles.value)};
+ const gate=autoNativeEntryGate(w,q),j=readResetJournal();
+ return {priorPaidBefore:j?.before,priorPaidAfter:j?.after,priorPaidEvents:j?.paidReceipt?.paidEvents,priorPaidVerified:j?.verifiedNativeSave===true&&j?.paidReceipt?.ok===true,masteryPreserveReady:stage2PriorReady(w,q,j),EU8:w.EndgameUpgrade(8).isBought===true,D49:w.PelleDestructionUpgrade.singularityMilestones.isBought===true,eligible:gate,owner:window.__AD_EE35_TAB_GATE__==='owner',nativeSaveReady:S.canSave()===true,noOtherAction:gate,recoveryReady:w.Pelle.isDoomed===true&&g.galaxyGenerator.phase===5&&w.ImaginaryUpgrade(25).isBought===true&&w.PelleRifts.all.every(r=>r.reducedTo>=2),fault:!!p0HookFault,count:q.endgames,origin:p0Origin(q),slot:S.currentSlot,profileHash,paidHistoryHash,AM:String(C.antimatter.value),quoteCP:String(w.gainedCelestialPoints()),quoteDP:String(w.gainedDoomedParticles()),heldCP:String(C.celestialPoints.value),heldDP:String(C.doomedParticles.value)};
 }
 function autoSameProtected(a,b){return a.origin===b.origin&&a.slot===b.slot&&a.count===b.count&&a.profileHash===b.profileHash&&a.paidHistoryHash===b.paidHistoryHash&&a.heldCP===b.heldCP&&a.heldDP===b.heldDP;}
 function autoEntryAdapter(w){
@@ -6545,10 +6835,10 @@ function autoEntryAdapter(w){
    const fresh=await autoEntryCapture(w);if(!checkGrant(grant,fresh,x=>p0D(w,x),Date.now()).allow||!autoSameProtected(st,fresh)||!autoNativeEntryGate(w,w.player)||!p0InstallObserver(w))throw Error('auto-entry boundary mismatch');
    const p=w.player,CP=p0D(w,w.gainedCelestialPoints()),DP=p0D(w,w.gainedDoomedParticles());if(p0D(w,w.Currency.antimatter.value).lt(grant.amMin)||p0D(w,w.Currency.antimatter.value).gt(grant.amMax)||CP.lt(grant.quoteMin.quoteCP)||CP.gt(grant.quoteMax.quoteCP)||DP.lt(grant.quoteMin.quoteDP)||DP.gt(grant.quoteMax.quoteDP))throw Error('auto-entry reward envelope changed');
    // Exact native Shift+N / mastery checkbox behavior: respec flag, then ordinary hotkey.
-   try{p.endgame.respec=true;p0Save(w);if(p.endgame.respec!==true||!p0ObserveAllowed(w,p))throw Error('auto-entry respec readback');}catch(e){if(w.player===p&&p.endgames===st.count){p.endgame.respec=false;try{p0Save(w);}catch(_){}}throw e;}
-   const returned=w.Endgame.hotkeyReset(),j=readResetJournal();
-   if(returned!==true||j?.status!=='confirmed'||j?.paidBefore?.count!==st.count||j?.paidAfter?.count!==w.player.endgames||j?.paidAfter?.slot!==st.slot||j?.paidAfter?.origin!==st.origin||j.p67Before?.respec!==true||!p0ReceiptDiskMatches(w,j.paidAfter)||!p0ReceiptLiveMatches(w,j.paidAfter))throw Error('auto-entry native receipt mismatch');
-   const held=p0Held(w,p0Read(localStorage,p0LaneKey(w,j,'handoff')));return {verifiedSave:j.verifiedNativeSave===true,paidReceipt:j.paidReceipt,paidEvents:1,count:w.player.endgames,recoveryHandoff:held,receiptId:j.p0ReceiptId};
+   const second=grant.policy===SECOND_ENTRY_POLICY;if(second){if(!stage2PriorReady(w,p,readResetJournal())||p.endgame.respec!==false||!p0ObserveAllowed(w,p))throw Error('second entry preserve gate');stage2Invocation={v:1,ordinal:2,respec:false,plan:'D49-EU8-PRESERVE',grantId:grant.id,proofSeedHash:grant.seedHash};}else{try{p.endgame.respec=true;p0Save(w);if(p.endgame.respec!==true||!p0ObserveAllowed(w,p))throw Error('auto-entry respec readback');}catch(e){if(w.player===p&&p.endgames===st.count){p.endgame.respec=false;try{p0Save(w);}catch(_){}}throw e;}}
+   let returned;try{returned=w.Endgame.hotkeyReset();}finally{stage2Invocation=null;}const j=readResetJournal();
+   if(returned!==true||j?.status!=='confirmed'||j?.paidBefore?.count!==st.count||j?.paidAfter?.count!==w.player.endgames||j?.paidAfter?.slot!==st.slot||j?.paidAfter?.origin!==st.origin||j.p67Before?.respec!==!second||!p0ReceiptDiskMatches(w,j.paidAfter)||!p0ReceiptLiveMatches(w,j.paidAfter))throw Error('auto-entry native receipt mismatch');
+   const held=p0Held(w,p0Read(localStorage,p0LaneKey(w,j,'handoff')));return {verifiedSave:j.verifiedNativeSave===true,paidReceipt:j.paidReceipt,paidEvents:1,count:w.player.endgames,respec:!second,stage2ReceiptBound:second&&stage2Paid(w,j)&&j.stage2.grantId===grant.id,recoveryHandoff:held,receiptId:j.p0ReceiptId};
   }
  };
 }
@@ -6562,7 +6852,7 @@ function autoEntryPilotTick(w,p){
   const grant=autoEntryRuntime.grant;
   if(!grant){autoEntryRuntime.done=true;return;}
   if(Date.now()>=grant.expiresAt){autoEntryRuntime.done=true;record('roadmap_auto_entry_pilot_hold',{reason:'grant-expired'});return;}
-  if(!autoEntryRuntime.controller)autoEntryRuntime.controller=createAutoEntryPilot(autoEntryAdapter(w),x=>p0D(w,x));
+  if(!autoEntryRuntime.controller)autoEntryRuntime.controller=autoEntryRuntime.grant.policy===SECOND_ENTRY_POLICY?createSecondEntryController(autoEntryAdapter(w),x=>p0D(w,x)):createAutoEntryPilot(autoEntryAdapter(w),x=>p0D(w,x));
   const r=await autoEntryRuntime.controller.tick(grant);
   if(r.state==='confirmed'||r.state==='reconcile-only')autoEntryRuntime.done=true;
   if(r.state!==autoEntryRuntime.lastReason){autoEntryRuntime.lastReason=r.state;record('roadmap_auto_entry_pilot',{state:r.state,reason:r.reason??null,count:r.count??null});}
@@ -6575,13 +6865,14 @@ function p0Tick(w,p,storage=localStorage){
   if(!p0ReconcileObserved(w,storage)){p0Notice('수동 진입 증거 대기 · 위험 지출 차단');return true;}
   if(p0HookFault){p0Notice('진입 관찰 오류 · 안전 대기',{reason:p0HookFault});return true;}
   const j=readResetJournal();if(j?.p0Policy===P0_POLICY){
+   if(stage2Paid(w,j)&&!stage2ManageDMDAutos(w,p,j,storage)){p0Notice('2회 일반 진입 암흑 물질 원본 자동구매의 오프라인 보호 확인 대기');return true;}
    // Own legacy reset path (not automatically enabled by this module) can
    // adopt the identical, already-durable native receipt, once.
    if(j.status==='confirmed'&&j.after===p.endgames&&j.paidAfter?.origin===p0Origin(p)&&j.paidAfter?.slot===w.GameStorage.currentSlot){
     const k=p0LaneKey(w,j,'handoff'),h=p0Read(storage,k);
     if(!h){if(!p0ReceiptDiskMatches(w,j.paidAfter,storage)||!p0ReceiptLiveMatches(w,j.paidAfter)){p0Notice('자동 진입 저장 경계 재확인');return true;}p0Hold(w,j,storage);p0Save(w,storage);}
    }
-   if(j.status==='confirmed'&&j.after===p.endgames&&j.paidAfter?.origin===p0Origin(p)&&j.paidAfter?.slot===w.GameStorage.currentSlot&&p0Read(storage,p0LaneKey(w,j,'allocation'))?.done===true)return p67Tick(w,p,j,storage);
+   if(j.status==='confirmed'&&(j.after===p.endgames||stage2CountOK(w,p,j))&&j.paidAfter?.origin===p0Origin(p)&&j.paidAfter?.slot===w.GameStorage.currentSlot&&p0Read(storage,p0LaneKey(w,j,'allocation'))?.done===true)return p67Tick(w,p,j,storage);
    if(p0Allocation(w,p,j,storage))return true;
    if(j.status==='pending'||(j.paidAfter?.origin===p0Origin(p)&&j.paidAfter?.slot===w.GameStorage.currentSlot&&j.after!==p.endgames)){p0Notice('실행 결과 또는 회차 변경 확인 대기');return true;}
   }
@@ -6615,6 +6906,11 @@ function p67ProfileOK(w,j){
  return Object.entries(P0_DP_APPROVED).every(([g,ids])=>Object.keys(ids).every(id=>w[g].all.find(u=>String(u.id)===id)?.isBought===true));
 }
 function p67Choose(w,j){
+ if(labSecondMode(w,j)){
+  const x=j.p67Before,current=p67Masteries(w.player),free=Number(String(w.Currency.endgameSkills.value)),perm=Array.from(w.player.endgameMasteries.permanentMasteries);
+  if(!x||x.respec!==false||x.divinities!==0||x.alphaDestroyed!==false||!p67SameSet(current,x.masteries)||!p0Equal(perm,x.permanent)||!p0Equal(PACK_KEYS.map(k=>w.ExpansionPack[k].isBought===true),x.packs)||!Number.isSafeInteger(free)||free<0||!w.EndgameUpgrade(8).isBought||!w.CelestialDimension(6).isUnlocked||w.Teresa.totalCharges<4||!Object.entries(P0_DP_APPROVED).every(([g,ids])=>Object.keys(ids).every(id=>w[g].all.find(u=>String(u.id)===id)?.isBought===true)))return null;
+  return {v:1,route:'STAGE2-preserve-exact-existing',wasRespec:false,target:current.slice(),initial:current,need:0,initialFree:free,priorProfile:x,evidence:'stage2-native-preserve-verified'};
+ }
  if(!p67ProfileOK(w,j))return null;
  const current=p67Masteries(w.player),wasRespec=j.p67Before.respec===true;
  // A respec must have been selected by the user or a later independently
@@ -6734,7 +7030,7 @@ function p67Handoff(w,p,j,storage){
  return true;
 }
 function p67OwnsMastery(w,p,storage=localStorage){
- try{const j=readResetJournal();return j?.p0Policy===P0_POLICY&&j.after===p.endgames&&j.paidAfter?.slot===w.GameStorage.currentSlot&&j.paidAfter?.origin===p0Origin(p);}
+ try{const j=readResetJournal();return j?.p0Policy===P0_POLICY&&(j.after===p.endgames||stage2CountOK(w,p,j))&&j.paidAfter?.slot===w.GameStorage.currentSlot&&j.paidAfter?.origin===p0Origin(p);}
  catch(_){return true;}
 }
 function p67MasteryExpected(w,p,j,storage){
@@ -6747,7 +7043,7 @@ function p67RecoverySample(w,p,j,storage){
  const k=p0LaneKey(w,j,'recovery'),q=p0Read(storage,k);if(!q||!['recovering','done'].includes(q.phase))return false;if(q.phase==='done')return true;
  if(!roadmapRecoveryPhaseReady(w,p)||!p0D(w,w.Currency.antimatter.value).gte(w.DC.E9E15)||w.Glyphs.active.length!==w.Glyphs.activeSlotCount||w.Glyphs.active.filter(Boolean).length!==w.Glyphs.activeSlotCount||w.ImaginaryUpgrade(25).isBought!==true||w.EternityChallenges.completions!==60||!p0D(w,w.Currency.remnants.value).gt(0)||!p0D(w,w.Currency.realityShards.value).gt(0))return false;
  const m=p0Read(storage,p0LaneKey(w,j,'mastery')),a=p0Read(storage,p0LaneKey(w,j,'allocation'));
- if(!m?.done||!a?.done||!m.plan.target.every(id=>w.EndgameMastery(id).isBought===true)||p.endgames!==j.after||
+ if(!m?.done||!a?.done||!m.plan.target.every(id=>w.EndgameMastery(id).isBought===true)||(p.endgames!==j.after&&!stage2CountOK(w,p,j))||
   !Object.entries(P0_DP_APPROVED).every(([g,ids])=>Object.keys(ids).every(id=>w[g].all.find(u=>String(u.id)===id)?.isBought===true))||
   w.EndgameSkillPurchaseType.cp.amount<a.terminal.cpLevel||w.EndgameSkillPurchaseType.dp.amount<a.terminal.dpLevel||w.Teresa.totalCharges<4)return false;
  const now=Date.now(),s={at:now,am:String(w.Currency.antimatter.value),phase:p.celestials.pelle.galaxyGenerator.phase,rifts:w.PelleRifts.all.map(r=>r.reducedTo),count:p.endgames,doomReal:p.records.realTimeDoomed,iu55:w.ImaginaryUpgrade(25).isBought===true,ec:w.EternityChallenges.completions,glyphSlots:w.Glyphs.activeSlotCount,glyphFilled:w.Glyphs.active.filter(Boolean).length,remnants:String(w.Currency.remnants.value),RS:String(w.Currency.realityShards.value),GG:String(w.GalaxyGenerator.galaxies)};
@@ -6760,7 +7056,7 @@ function p67RecoverySample(w,p,j,storage){
 function postRecoveryGateReview(w,p,j,storage=localStorage){
  try{
   if(!postGrowthScope())return {allowed:false,reason:'private-only'};
-  if(!j||j.p0Policy!==P0_POLICY||j.status!=='confirmed'||j.after!==p.endgames||j.before!==562||j.after!==563||j.paidAfter?.slot!==w.GameStorage.currentSlot||j.paidAfter?.origin!==p0Origin(p)||j.verifiedNativeSave!==true||j.paidReceipt?.ok!==true)return {allowed:false,reason:'paid-proof'};
+  if(!j||j.p0Policy!==P0_POLICY||j.status!=='confirmed'||(!(j.after===p.endgames&&j.before===562&&j.after===563)&&!stage2CountOK(w,p,j))||j.paidAfter?.slot!==w.GameStorage.currentSlot||j.paidAfter?.origin!==p0Origin(p)||j.verifiedNativeSave!==true||j.paidReceipt?.ok!==true)return {allowed:false,reason:'paid-proof'};
   const a=p0Read(storage,p0LaneKey(w,j,'allocation')),m=p0Read(storage,p0LaneKey(w,j,'mastery')),r=p0Read(storage,p0LaneKey(w,j,'recovery'));
   if(a?.done!==true||a.pending||m?.done!==true||m.pending||r?.phase!=='done'||r.verifiedGrowth!==true||!r.terminal)return {allowed:false,reason:'durable-P67'};
   if(!roadmapRecoveryGuard(w,p)||!roadmapRecoveryPhaseReady(w,p)||!supplementalSafe(w,p)||!p67MasteryExpected(w,p,j,storage)||!w.ImaginaryUpgrade(25).isBought||!w.GameStorage.canSave()||!p0D(w,w.Currency.antimatter.value).gte(w.DC.E9E15))return {allowed:false,reason:'original-gate'};
@@ -6782,16 +7078,16 @@ function postRecoveryPersistGate(w,j,gate,storage){
 function postRecoveryResumeGateReview(w,p,j,storage){
  try{
   if(!postGrowthScope()||typeof postGrowthRuntime.factory!=='function'||typeof verifyPostGrowthResumeProof!=='function')return {allowed:false,reason:'private-module-not-ready'};
-  if(!j||j.p0Policy!==P0_POLICY||j.status!=='confirmed'||j.after!==p.endgames||j.before!==562||j.after!==563||j.paidAfter?.slot!==w.GameStorage.currentSlot||j.paidAfter?.origin!==p0Origin(p)||j.verifiedNativeSave!==true||j.paidReceipt?.ok!==true)return {allowed:false,reason:'paid-proof'};
+  if(!j||j.p0Policy!==P0_POLICY||j.status!=='confirmed'||(!(j.after===p.endgames&&j.before===562&&j.after===563)&&!stage2CountOK(w,p,j))||j.paidAfter?.slot!==w.GameStorage.currentSlot||j.paidAfter?.origin!==p0Origin(p)||j.verifiedNativeSave!==true||j.paidReceipt?.ok!==true)return {allowed:false,reason:'paid-proof'};
   const a=p0Read(storage,p0LaneKey(w,j,'allocation')),m=p0Read(storage,p0LaneKey(w,j,'mastery')),r=p0Read(storage,p0LaneKey(w,j,'recovery')),h=p0Read(storage,p0LaneKey(w,j,'postgrowth-review'));
   const lane=JSON.stringify([p0Origin(p),w.GameStorage.currentSlot,j.before,j.after,j.paidAfter.history]);
   if(a?.done!==true||a.pending||m?.done!==true||m.pending||r?.phase!=='done'||r.verifiedGrowth!==true||!p0Equal(h,{v:1,lane,recoveryTime:r.finishedAt,receiptCount:a.receipts.length}))return {allowed:false,reason:'durable-handoff'};
   if(!roadmapRecoveryGuard(w,p)||!roadmapRecoveryPhaseReady(w,p)||!supplementalSafe(w,p)||!w.ImaginaryUpgrade(25).isBought||!w.GameStorage.canSave()||!p0D(w,w.Currency.antimatter.value).gte(w.DC.E9E15))return {allowed:false,reason:'native-resume-gate'};
   const disk=p0Disk(w,storage),a0=p0Wallet(w);
   if(!disk||disk.endgames!==p.endgames||p0Origin(disk)!==p0Origin(p)||JSON.stringify(disk.records.recentEndgames.map(x=>x.map(String)))!==a0.history)return {allowed:false,reason:'saved-identity'};
-  const base=JSON.parse(storage.getItem('AD-v46-postgrowth-base-v1')||'null'),ledger=JSON.parse(storage.getItem('AD-v46-post-purchase-v1')||'null');
+  const suffix=stage2Paid(w,j)?':'+j.stage2.grantId:'';const base=JSON.parse(storage.getItem('AD-v46-postgrowth-base-v1'+suffix)||'null'),ledger=JSON.parse(storage.getItem('AD-v46-post-purchase-v1'+suffix)||'null');
   if(!base&&!ledger&&p67MasteryExpected(w,p,j,storage))return {allowed:true,lane,count:p.endgames,receiptCount:a.receipts.length,recoveryTime:r.finishedAt,savedIdentity:true,owner:true};
-  const live={lane,origin:JSON.stringify([p.records.gameCreatedTime,p.records.fullGameCompletions]),slot:w.GameStorage.currentSlot,count:p.endgames,paidHistory:JSON.stringify(p.records.recentEndgames),CP:String(w.Currency.celestialPoints.value),DP:String(w.Currency.doomedParticles.value),free:String(w.Currency.endgameSkills.value),skillLevels:{cp:w.EndgameSkillPurchaseType.cp.amount,dp:w.EndgameSkillPurchaseType.dp.amount,gg:w.EndgameSkillPurchaseType.gg.amount},masteries:Array.from(p.endgameMasteries.masteries),permanent:Array.from(p.endgameMasteries.permanentMasteries),saved:true};
+  const live={lane,origin:JSON.stringify([p.records.gameCreatedTime,p.records.fullGameCompletions]),slot:w.GameStorage.currentSlot,count:stage2Paid(w,j)?j.after:p.endgames,paidHistory:JSON.stringify(p.records.recentEndgames),CP:String(w.Currency.celestialPoints.value),DP:String(w.Currency.doomedParticles.value),free:String(w.Currency.endgameSkills.value),skillLevels:{cp:w.EndgameSkillPurchaseType.cp.amount,dp:w.EndgameSkillPurchaseType.dp.amount,gg:w.EndgameSkillPurchaseType.gg.amount},masteries:Array.from(p.endgameMasteries.masteries),permanent:Array.from(p.endgameMasteries.permanentMasteries),saved:true};
   if(ledger?.pending)return {allowed:false,reason:'purchase-pending',lane};
   const proof=verifyPostGrowthResumeProof(w.Decimal,base,ledger,live);
   return proof.ok?{allowed:true,lane,count:p.endgames,receiptCount:a.receipts.length,recoveryTime:r.finishedAt,savedIdentity:true,owner:true,resumeProof:proof}:{allowed:false,reason:proof.reason};
@@ -6806,11 +7102,12 @@ function postGrowthEmbeddedFactoryReview(w,p,j,storage){
   if(gate?.allowed!==true||j.status!=='confirmed'||j.paidReceipt?.ok!==true||j.verifiedNativeSave!==true||a?.done!==true||a.pending||m?.done!==true||r?.phase!=='done'||r.verifiedGrowth!==true)throw Error('original gate receipt evidence');
   const hash=async x=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(x))))).map(v=>v.toString(16).padStart(2,'0')).join('');
   const lease=createPrivateIntervalLease(w.GameIntervals),z=await lease.run(async()=>{
-   const evidence={verified:true,allocated:true,recovered:true,paidReceiptId:await hash([j.before,j.after,j.paidAfter,j.paidReceipt]),allocationReceiptId:await hash(a.receipts)};
+   const second=stage2Paid(w,j);const evidence={verified:true,allocated:true,recovered:true,paidReceiptId:second?j.stage2.grantId:await hash([j.before,j.after,j.paidAfter,j.paidReceipt]),allocationReceiptId:await hash(a.receipts),...(second?{allowPassive:true,paidBeforeCount:563,paidAfterCount:570,paidDelta:7,preserveVerified:true,floorCP:j.paidBefore.cp,floorDP:j.paidBefore.dp}:{})};
    w.GameStorage.save(true);w.GameIntervals.save.stop();
    const raw=w.GameSaveSerializer.serialize({current:w.GameStorage.currentSlot,saves:w.GameStorage.saves});
-   const arm={dpOrder:'skills',cpOrder:'eu',masteryOrder:'permanent',resourceMode:'all',glyphCounts:[6,0,0,0,0],resets:'armOnly',expanded:false,remThreshold:.10,cooldown:180000,purchaseEvery:5000,purchaseBudget:5,injectLoss:false,reserveDPHigh:true};
-   const paidGuard=()=>{try{const x=readResetJournal();return postGrowthScope()&&w.player===p&&p.endgames===j.after&&x?.status==='confirmed'&&typeof j.p0ReceiptId==='string'&&j.p0ReceiptId.length>0&&x.p0ReceiptId===j.p0ReceiptId&&j.p67Before?.respec===true&&x.verifiedNativeSave===true&&p0Equal(x.paidAfter.history,j.paidAfter.history)&&roadmapRecoveryGuard(w,p);}catch(_){return false;}};
+   const arm={dpOrder:'skills',cpOrder:'eu',masteryOrder:'permanent',resourceMode:'all',glyphCounts:[6,0,0,0,0],...(second?{singTarget:120}:{}),resets:'armOnly',expanded:false,remThreshold:.10,cooldown:180000,purchaseEvery:5000,purchaseBudget:5,injectLoss:false,reserveDPHigh:true};
+   const paidGuard=()=>{try{const x=readResetJournal();return postGrowthScope()&&w.player===p&&(second?stage2CountOK(w,p,x):p.endgames===j.after)&&x?.status==='confirmed'&&typeof j.p0ReceiptId==='string'&&j.p0ReceiptId.length>0&&x.p0ReceiptId===j.p0ReceiptId&&j.p67Before?.respec===!second&&x.verifiedNativeSave===true&&p0Equal(x.paidAfter.history,j.paidAfter.history)&&roadmapRecoveryGuard(w,p);}catch(_){return false;}};
+   if(second){arm.dmdBudget=3;arm.dmdTick=()=>stage2DMDChecked(w,p,paidGuard,storage,x=>record('roadmap_stage2_dmd',x));arm.dmdReceiptSafe=()=>{try{const k=roadmapLaitelaScope(w,p,'dmd'),r=k&&p0Read(storage,k);return !!k&&paidGuard()&&stage2DMDManaged(w,j,storage)&&(!r||r.phase==='done');}catch(_){return false;}};}
    return createLabPostRecoveryController({raw,arm,evidence,guard:paidGuard});
   });
   if(z.state!=='done'||!z.restored)throw Error('embedded factory lease '+z.state);
@@ -7130,7 +7427,7 @@ const PANEL_PREF='AD-Integrated-v41-panel';let panelPref={collapsed:false,detail
 function storePanel(){try{localStorage.setItem(PANEL_PREF,JSON.stringify(panelPref));}catch(e){}}
 function fmtSecs(ms){if(!Number.isFinite(ms))return '계산 중';const sec=Math.max(0,Math.ceil(ms/1000));return Math.floor(sec/60)+'분 '+sec%60+'초';}
 function ui(){let el=document.getElementById('ad-integrated-control');if(!el){el=document.createElement('div');el.id='ad-integrated-control';el.style.cssText='position:fixed;right:16px;bottom:16px;z-index:2147483647;background:#202630;color:#e6edf3;padding:10px;border:1px solid #58a6ff;border-radius:8px;font:600 12px/1.5 sans-serif;width:310px;max-width:90vw;box-sizing:border-box;overflow-wrap:anywhere;';
- const head=document.createElement('div');head.id='ad41-head';head.style.cssText='display:flex;justify-content:space-between;cursor:move;touch-action:none;user-select:none;';const title=document.createElement('span');title.textContent='AD Endgame v4.3.50';title.setAttribute('title','자동 성장 · 이득 기반 아마겟돈');head.appendChild(title);const collapse=document.createElement('button');collapse.id='ad41-collapse';collapse.type='button';collapse.addEventListener('click',()=>{panelPref.collapsed=!panelPref.collapsed;storePanel();ui();});head.appendChild(collapse);el.appendChild(head);
+ const head=document.createElement('div');head.id='ad41-head';head.style.cssText='display:flex;justify-content:space-between;cursor:move;touch-action:none;user-select:none;';const title=document.createElement('span');title.textContent='AD Endgame v4.3.52';title.setAttribute('title','자동 성장 · 이득 기반 아마겟돈');head.appendChild(title);const collapse=document.createElement('button');collapse.id='ad41-collapse';collapse.type='button';collapse.addEventListener('click',()=>{panelPref.collapsed=!panelPref.collapsed;storePanel();ui();});head.appendChild(collapse);el.appendChild(head);
  const txt=document.createElement('div');txt.id='ad-integrated-status';txt.style.whiteSpace='pre-line';el.appendChild(txt);
  const body=document.createElement('div');body.id='ad41-body';el.appendChild(body);const more=document.createElement('button');more.id='ad41-more';more.type='button';more.addEventListener('click',()=>{panelPref.detail=!panelPref.detail;storePanel();ui();});body.appendChild(more);const detail=document.createElement('div');detail.id='ad41-detail';detail.style.cssText='white-space:pre-wrap;font-weight:400;max-height:210px;overflow:auto;margin:4px 0;';body.appendChild(detail);
  const controls=document.createElement('div');controls.style.cssText='display:flex;gap:5px;flex-wrap:wrap;margin-top:6px;';body.appendChild(controls);
@@ -7855,6 +8152,8 @@ function run(){if(window.__AD_EE35_TAB_GATE__!=='owner'){integrated.resetReady=f
     roadmapVoidGrowth(game,p,Date.now(),()=>window.__AD_EE35_TAB_GATE__==='owner'&&!integrated.paused&&!integrated.error&&!offlineRecoveryWait(),localStorage,x=>record('roadmap_void_purchase',x));
   lastGrowth=mode?'특수 모드 격리 · 일반 진입 및 일반 복구 중지':'특수 모드 종료 · 무보상 초기화 복구 증거 대기';return;
  }
+ if(p.endgames===563&&AUTO_ENTRY_SEALED_GRANT!==null&&autoEntryPilotTick(game,p))return;
+ const jStage2=readResetJournal();if(stage2Paid(game,jStage2)&&!stage2EnsurePassive(game,jStage2)){integrated.resetReady=false;lastGrowth='2회 일반 진입 원본 회차 증거 재확인 대기';return;}
  if(p0Tick(game,p))return;
  if(autoEntryPilotTick(game,p))return;
  if(integrated.error!==EE35_LOW_REWARD){
@@ -11442,7 +11741,7 @@ function postDarkMatterTick(){
 
 // Independent recovery health signal. This reports runtime readiness, not game-strategy correctness.
 const AD_RECOVERY_HEALTH_KEY='__AD_RECOVERY_HEALTH_V1__';
-const AD_RECOVERY_SCRIPT_VERSION='4.3.50';
+const AD_RECOVERY_SCRIPT_VERSION='4.3.52';
 const AD_RECOVERY_TRIAL_HOLD=(()=>{try{return sessionStorage.getItem('AD_RECOVERY_TRIAL_HOLD')==='1';}catch(e){return false;}})();
 const adRecoveryStartedAt=Date.now();
 let adRecoveryReadySamples=0;
@@ -11974,7 +12273,7 @@ const __adLocalPreview=(function installReadOnlyPreview() {
   /* AD growth advisor v0.1.0. READ-ONLY research; no game mutation, network, or deployment. */
 (function(root){
 'use strict';
-const VERSION='ad-advisor/0.1.0', BUILD='4e0f216870eb2551446e79f228b1f6ceacd4701d', SCRIPT='4.3.50';
+const VERSION='ad-advisor/0.1.0', BUILD='4e0f216870eb2551446e79f228b1f6ceacd4701d', SCRIPT='4.3.52';
 const GG=['additive','multiplicative','antimatterMult','IPMult','EPMult','RSMult','DTMult','remnantPow','exponential','superExponential'];
 const BEU=['antimatterDimensionPow','infinityDimensionPow','timeDimensionPow','replicantiIntervalPow','tachyonParticlePow','galaxyScaleDelay','infinityPowerConversion','epMultiplierDelay','replicantiGalaxyPower','dilatedTimeMultiplier','doubleIPUncap','tgThresholdUncap','tesseractMultiplier','glyphSacrificeUncap','glyphSlotImprovement'];
 const RESOURCE=['AM','IP','EP','CP','DP','RS','DT','TP','remnants','gg','ggRate','generated','spent','quoteCP','quoteDP'];
