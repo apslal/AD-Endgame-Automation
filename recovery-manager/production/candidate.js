@@ -572,7 +572,7 @@ function roadmapDilation(w,p,guard,counts){
    let slot=0;for(let j=0;j<types.length;j++)for(let n=0;n<arm.glyphCounts[j];n++){const g=pool(types[j])[0];if(!g)throw Error('planned glyph unavailable');Glyphs.equip(g,slot);if(Glyphs.active[slot]!==g)throw Error('planned glyph equip failed');receipt.push({seconds:(now-start)/1000+600,cat:'glyphPlan',id:String(g.id),cost:'0',old:0,next:1});slot++;}
    if(ids()!==oldIDs)throw Error('glyph inventory protection');optimizedGlyphs=true;check();
   }
-  for(let i=0;i<Glyphs.activeSlotCount;i++){if(Glyphs.active[i]!==null)continue;const g=pool('power')[0];if(!g)break;const id=g.id;Glyphs.equip(g,i);if(Glyphs.active[i]!==g)throw Error('native glyph equip failed');receipt.push({seconds:(now-start)/1000+600,cat:'glyph',id:String(id),cost:'0',old:0,next:1});check();}
+  for(let i=0;i<Glyphs.activeSlotCount;i++){if(Glyphs.active[i]!==null)continue;const wantReality=typeof arm.stage2RealityEligible==='function'&&arm.stage2RealityEligible()===true&&Glyphs.active.filter(g=>g?.type==='effarig').length===2&&!Glyphs.active.some(g=>g?.type==='reality');const g=(wantReality?pool('reality')[0]:null)??pool('power')[0];if(!g)break;const id=g.id;const names=['realityglyphlevel','realitygalaxies','realityrow1pow','realityDTglyph'];const snap=()=>({count:player.endgames,cp:String(C.celestialPoints.value),dp:String(C.doomedParticles.value),am:String(C.antimatter.value),history:JSON.stringify(player.records.recentEndgames.map(a=>a.map(String))),ids:[...Glyphs.active.filter(Boolean),...Glyphs.inventory.filter(Boolean)].map(a=>a.id).sort((a,b)=>a-b).join(','),effects:names.map(k=>String(getAdjustedGlyphEffect(k)))});const before=g.type==='reality'?snap():null;if(before&&(!arm.stage2RealityEligible()||Glyphs.active[i]!==null||g.idx<Glyphs.protectedSlots))throw Error('native Reality empty slot gate');Glyphs.equip(g,i);if(Glyphs.active[i]!==g)throw Error('native glyph equip failed');if(before){const after=snap();if(!['count','cp','dp','am','history','ids'].every(k=>before[k]===after[k])||!after.effects.some((v,k)=>v!==before.effects[k]))throw Error('native Reality receipt mismatch');arm.stage2RealityReceipt({slot:i,id:g.id,level:String(g.level),effectMask:g.effects,beforeEffects:before.effects,afterEffects:after.effects});}receipt.push({seconds:(now-start)/1000+600,cat:'glyph',id:String(id),cost:'0',old:0,next:1});check();}
  }
 
  // REVIEW ONLY: verified source guard for user-requested native dilation auto purchase.
@@ -6400,6 +6400,10 @@ function p0PreEntryGGStep(w,plan,authorization,guard,storage=localStorage){
  if(!p0Transact(w,k,f,guard,{gg:plan.floor},storage))return cancel('GG purchase no longer eligible');
  return {state:'purchased',purchases:index+1};
 }
+function stage2EffarigAllocationReady(w,j,storage=localStorage){try{if(!stage2Paid(w,j)||![STAGE2_PLAN_EFFARIG2,STAGE2_PLAN_TRIPLE].includes(j.stage2.plan)||!w.PelleDestructionUpgrade.singularityMilestones.isBought||!w.PelleDestructionUpgrade.specialGlyphEffects.isBought)return false;const a=p0Read(storage,p0LaneKey(w,j,'allocation'));if(!a?.done||a.pending||!Array.isArray(a.receipts))return false;const r=a.receipts.filter(v=>v.offer?.group==='PelleDestructionUpgrade'&&[49,48].includes(v.offer?.id));if(r.length!==2||r[0].offer.id!==49||r[1].offer.id!==48||r.some(v=>v.committed!==true||!p0D(w,v.cost).eq('1e60')))return false;return true;}catch(_){return false;}}
+function stage2RealityAllocationReady(w,j,storage=localStorage){try{if(!stage2EffarigAllocationReady(w,j,storage)||j.stage2.plan!==STAGE2_PLAN_TRIPLE||w.PelleAlchemyUpgrade.alchemyReality.isBought!==true||w.PelleAlchemyUpgrade.alchemyReality.canBeApplied!==true||w.Pelle.isGlyphTypeDisabled('reality'))return false;const a=p0Read(storage,p0LaneKey(w,j,'allocation')),r=a.receipts.filter(v=>v.offer?.group==='PelleAlchemyUpgrade'&&v.offer?.id===20);return r.length===1&&r[0].committed===true&&r[0].old===false&&r[0].next===true&&p0D(w,r[0].cost).eq('1e60');}catch(_){return false;}}
+function stage2EffarigNativeReceipt(w,g,slot,before,after){try{const j=readResetJournal();if(!stage2EffarigAllocationReady(w,j)||!g||g.type!=='effarig'||w.Glyphs.active[slot]!==g||!['count','CP','DP','AM','history','ids'].every(k=>before[k]===after[k]))throw Error('stage2 Effarig protected evidence mismatch');record('roadmap_stage2_effarig_native',{plan:j.stage2.plan,slot,id:g.id,level:String(g.level),effectMask:g.effects,beforeEffects:before.effects,afterEffects:after.effects,protection:true});return true;}catch(e){throw Error(String(e?.message??e));}}
+
 function labSecondMode(w,j){return stage2Paid(w,j)?'dp60':null;}
 function p0Allocation(w,p,j,storage=localStorage){
  if(j?.p0Policy!==P0_POLICY)return false;
@@ -6437,7 +6441,7 @@ function p0Allocation(w,p,j,storage=localStorage){
   if(labMode){
    const D=x=>p0D(w,x),can=f=>{const a=p0Wallet(w),cost=p0Cost(w,f),after=p0NativeDebit(w,a[f.currency],cost);return p0OfferLive(w,f)&&after!==null&&after.gte(floor[f.currency]);};
    let f=null;
-   if(labMode==='dp60'){const seq=[{group:'PelleDestructionUpgrade',id:49}];for(const wanted of seq){f=dp.find(x=>x.group===wanted?.group&&x.id===wanted?.id&&p0Cost(w,x).eq('1e60')&&can(x))??null;if(f)break;}}
+   if(labMode==='dp60'){const seq=j.stage2?.plan===STAGE2_PLAN_TRIPLE?[{group:'PelleDestructionUpgrade',id:49},{group:'PelleDestructionUpgrade',id:48},{group:'PelleAlchemyUpgrade',id:20}]:j.stage2?.plan===STAGE2_PLAN_EFFARIG2?[{group:'PelleDestructionUpgrade',id:49},{group:'PelleDestructionUpgrade',id:48}]:[{group:'PelleDestructionUpgrade',id:49}];for(const wanted of seq){f=dp.find(x=>x.group===wanted?.group&&x.id===wanted?.id&&p0Cost(w,x).eq('1e60')&&can(x))??null;if(f)break;}}
    if(!f&&(labMode==='cheap'||labMode==='allshop'||labMode==='dp60'))f=dp.find(x=>p0Cost(w,x).lte('1e58')&&can(x))??null;
    if(!f&&(labMode==='allshop'||labMode==='dp60'&&stage2Paid(w,j)))f=[1,2,3,4,5].map(id=>({kind:'eu',id,currency:'cp'})).filter(can).sort((a,b)=>p0Cost(w,a).cmp(p0Cost(w,b)))[0]??null;
    if(f){p0Transact(w,k,f,guard,floor,storage);p0Notice('LAB reviewed comparison purchase');return true;}
@@ -6458,6 +6462,43 @@ function p0Allocation(w,p,j,storage=localStorage){
 
 // Pure proof validator. No game access, production binding, authorization or action.
 const SECOND_ENTRY_POLICY='AD-SECOND-ENTRY-PROOF-V1';
+const STAGE2_PLAN_LEGACY='D49-EU8-PRESERVE';
+const STAGE2_PLAN_EFFARIG2='D49-D48-EFFARIG2-PRESERVE';
+const STAGE2_PLAN_TRIPLE='D49-D48-A20-EFFARIG2-REALITY1-PRESERVE';
+const stage2PlanId=x=>x===undefined||x===STAGE2_PLAN_LEGACY?STAGE2_PLAN_LEGACY:x===STAGE2_PLAN_EFFARIG2?STAGE2_PLAN_EFFARIG2:x===STAGE2_PLAN_TRIPLE?STAGE2_PLAN_TRIPLE:null;
+const stage2PlanHex=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
+const stage2PlanDeny=reason=>({allow:false,reason,authority:false});
+function stage2PlanReceipt(row,plan){
+ if(stage2PlanId(row?.planId)!==plan)return false;
+ if(plan===STAGE2_PLAN_LEGACY)return row.D49===true;
+ return row.D49===true&&row.D48===true&&row.effarigActive===2&&row.effarigEffectVerified===true&&row.nativeEmptySlotEquips===true&&row.glyphOwnedPreserved===true&&row.glyphNoExtraReset===true&&stage2PlanHex(row.nativeAllocationEvidenceHash)&&stage2PlanHex(row.nativeGlyphEvidenceHash)&&(plan!==STAGE2_PLAN_TRIPLE||(row.A20===true&&row.realityActive===1&&row.realityEffectVerified===true&&row.realityNativeEmptySlot===true&&row.realityOwnedPreserved===true&&row.realityNoExtraReset===true&&stage2PlanHex(row.nativeRealityEvidenceHash)));
+}
+function stage2PlanGoalOK(z){return z.goalNativeProof===true&&z.goalHistoryUnchanged===true&&z.goalPaidEvents===1&&Number.isSafeInteger(z.goalCount)&&z.goalCount>=1000&&Number.isFinite(z.goal1000Seconds)&&z.goal1000Seconds>0&&stage2PlanHex(z.goalEvidenceHash);}
+function stage2CompareAlternative(e,a,D){
+ const dominates=D(a.netCP).gte(e.netCP)&&D(a.netDP).gte(e.netDP)&&a.count>=e.count&&(D(a.netCP).gt(e.netCP)||D(a.netDP).gt(e.netDP)||a.count>e.count);
+ if(dominates)return 'alternative-dominates';
+ const tradeoff=(a.count<e.count&&(D(a.netCP).gt(e.netCP)||D(a.netDP).gt(e.netDP)))||(a.count>e.count&&(D(a.netCP).lt(e.netCP)||D(a.netDP).lt(e.netDP)))||(D(a.netCP).gt(e.netCP)&&D(a.netDP).lt(e.netDP))||(D(a.netCP).lt(e.netCP)&&D(a.netDP).gt(e.netDP));
+ if(tradeoff&&(!stage2PlanGoalOK(e)||!stage2PlanGoalOK(a)||e.goal1000Seconds>a.goal1000Seconds))return 'alternative-goal-tradeoff';
+ return null;
+}
+function reviewStage2SpecificPlan(proof,D,originalReview){
+ try{
+  if(typeof originalReview!=='function')return stage2PlanDeny('original-review-unavailable');
+  const base=originalReview(proof,D);if(base?.allow!==true)return stage2PlanDeny(base?.reason??'original-review-failed');
+  const plan=stage2PlanId(proof.planId);if(!plan)return stage2PlanDeny('unknown-plan');
+  if(plan===STAGE2_PLAN_LEGACY){if(proof.replicates.some(r=>r.grids.some(g=>g.windows.some(w=>stage2PlanId(w.entry.planId)!==STAGE2_PLAN_LEGACY))))return stage2PlanDeny('legacy-plan-mismatch');return {...base,planId:plan,authority:false};}
+  for(const r of proof.replicates){if(stage2PlanId(r.planId)!==plan)return stage2PlanDeny('replicate-plan');for(const grid of r.grids){for(const w of grid.windows){
+   if(!stage2PlanReceipt(w.entry,plan))return stage2PlanDeny('special-entry-receipt');
+   if(w.delays.some(a=>!stage2PlanReceipt(a,stage2PlanId(a.planId))||!stage2PlanId(a.planId)))return stage2PlanDeny('special-delay-plan-receipt');
+   // A same-clock legacy route must be natively compared rather than assumed inferior. Additional route families need their own approved enum and evidence.
+   if(!Array.isArray(w.alternatives)||!w.alternatives.some(a=>stage2PlanId(a?.planId)===STAGE2_PLAN_LEGACY))return stage2PlanDeny('missing-legacy-control');
+   if(plan===STAGE2_PLAN_TRIPLE&&!w.alternatives.some(a=>stage2PlanId(a?.planId)===STAGE2_PLAN_EFFARIG2))return stage2PlanDeny('missing-effarig-control');
+   for(const a of w.alternatives){const altPlan=stage2PlanId(a?.planId);if(!altPlan||a.native!==true||a.protected!==true||a.walletChecked!==true||a.errors!==0||a.seedHash!==proof.seedHash||a.seconds!==w.seconds||a.entryAt!==0||a.paidEvents!==1||a.paidDelta!==7||a.respec!==false||a.recovered!==true||a.passiveWitnessVerified!==true||a.EU8!==true||!Number.isSafeInteger(a.count)||a.count<570||!Number.isSafeInteger(a.recoverySeconds)||a.recoverySeconds<=0||a.recoverySeconds>=w.seconds||!stage2PlanReceipt(a,altPlan)||!['netCP','netDP'].every(k=>D(a[k]).isFinite()&&D(a[k]).gt(0)))return stage2PlanDeny('alternative-receipt');const reason=stage2CompareAlternative(w.entry,a,D);if(reason)return stage2PlanDeny(reason);}
+  }}}
+  return {...base,planId:plan,authority:false};
+ }catch(_){return stage2PlanDeny('route-proof-exception');}
+}
+
 function reviewSecondEntry(p,D){
  const fail=reason=>({allow:false,reason,authority:false});
  try{
@@ -6492,12 +6533,15 @@ function reviewSecondEntry(p,D){
 function checkSecondGrant(grant,state,D,now){
  const fail=reason=>({allow:false,reason,authority:false});
  try{
+  const plan=stage2PlanId(grant?.planId);if(!plan||plan!==stage2PlanId(grant?.proof?.planId))return fail('grant-plan-binding');
   if(grant?.policy!==SECOND_ENTRY_POLICY||grant.ordinal!==2||grant.maxEntries!==1||grant.respec!==false||grant.count!==563||grant.expectedDelta!==7||typeof grant.id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(grant.id)||!Number.isSafeInteger(now)||!Number.isSafeInteger(grant.issuedAt)||!Number.isSafeInteger(grant.expiresAt)||now<grant.issuedAt||now>=grant.expiresAt||grant.expiresAt-grant.issuedAt>3600000)return fail('grant-scope');
   if(state?.eligible!==true||state.owner!==true||state.nativeSaveReady!==true||state.noOtherAction!==true||state.recoveryReady!==true||state.fault!==false||state.count!==563||state.priorPaidBefore!==562||state.priorPaidAfter!==563||state.priorPaidEvents!==1||state.priorPaidVerified!==true||state.masteryPreserveReady!==true||state.EU8!==false||state.D49!==false)return fail('native-state');
+  if([STAGE2_PLAN_EFFARIG2,STAGE2_PLAN_TRIPLE].includes(plan)&&(state.D48!==false||!D(state.quoteDP).gte('2e60')||!D(grant.quoteMin.quoteDP).gte('2e60')))return fail('special-budget-or-state');
+  if(plan===STAGE2_PLAN_TRIPLE&&(state.A20!==false||!D(state.quoteDP).gte('3e60')||!D(grant.quoteMin.quoteDP).gte('3e60')))return fail('reality-budget-or-state');
   if(typeof state.origin!=='string'||!state.origin.length||!Number.isSafeInteger(state.slot)||state.slot<0||!/^[a-f0-9]{64}$/.test(state.profileHash??'')||!/^[a-f0-9]{64}$/.test(state.paidHistoryHash??''))return fail('state-identity');for(const k of ['origin','slot','profileHash','paidHistoryHash','heldCP','heldDP'])if(state[k]!==grant[k])return fail('state-binding');
   for(const k of ['quoteCP','quoteDP']){const v=D(state[k]),bal=D(state[k==='quoteCP'?'heldCP':'heldDP']),lo=D(grant.quoteMin[k]),hi=D(grant.quoteMax[k]);if(![v,bal,lo,hi].every(x=>x.isFinite())||bal.lt(0)||!v.gt(0)||!lo.gt(0)||hi.lt(lo)||v.lt(lo)||v.gt(hi)||!bal.plus(v).gt(bal)||bal.plus(v).lt('1e60'))return fail('threshold-envelope');}
   const am=D(state.AM),amin=D(grant.amMin),amax=D(grant.amMax);if(![am,amin,amax].every(x=>x.isFinite())||!amin.gt(0)||amax.lt(amin)||am.lt(amin)||am.gt(amax)||grant.proof?.seedHash!==grant.seedHash||grant.verifiedProfile!==true)return fail('profile-proof');
-  return reviewSecondEntry(grant.proof,D);
+  return reviewStage2SpecificPlan(grant.proof,D,reviewSecondEntry);
  }catch(_){return fail('grant-exception');}
 }
 
@@ -6515,7 +6559,7 @@ function createSecondEntryController(adapter,D){
    const old=await adapter.read(grant.id);if(old)return {state:'reconcile-only',reason:old.phase,authority:false};
    const backup=await adapter.backup(state,grant);if(backup?.verified!==true||backup.sameProfile!==true||backup.durable!==true||typeof backup.id!=='string')return {state:'hold',reason:'backup-unverified',authority:false};
    const fresh=await adapter.capture();g=checkSecondGrant(grant,fresh,D,adapter.clock());if(!g.allow||!await adapter.sameProtected(state,fresh))return {state:'hold',reason:'post-backup-state-changed',authority:false};
-   intent={v:2,ordinal:2,id:grant.id,phase:'intent',at:adapter.clock(),before:563,expectedAfter:570,respec:false,origin:fresh.origin,slot:fresh.slot,profileHash:fresh.profileHash,paidHistoryHash:fresh.paidHistoryHash,backupId:backup.id,quoteCP:fresh.quoteCP,quoteDP:fresh.quoteDP,proofSeedHash:grant.seedHash};
+   intent={v:2,ordinal:2,id:grant.id,phase:'intent',at:adapter.clock(),before:563,expectedAfter:570,respec:false,origin:fresh.origin,slot:fresh.slot,profileHash:fresh.profileHash,paidHistoryHash:fresh.paidHistoryHash,backupId:backup.id,quoteCP:fresh.quoteCP,quoteDP:fresh.quoteDP,proofSeedHash:grant.seedHash,planId:stage2PlanId(grant.planId)};
    if(!await adapter.claim(intent))return {state:'reconcile-only',reason:'already-claimed',authority:false};
    const last=await adapter.capture();g=checkSecondGrant(grant,last,D,adapter.clock());if(!g.allow||!await adapter.sameProtected(fresh,last)){await adapter.finish({...intent,phase:'blocked-after-claim'});return {state:'reconcile-only',reason:'pre-entry-state-changed',authority:false};}
    // Only adapter can execute explicitly authorized exact native ordinary entry. Never set respec.
@@ -6619,7 +6663,7 @@ function createPassiveRecoveryRuntime({storage,key,anchor,adapter}){
 
 // Stage2 state, no sealed grant by default. Exact real receipt binds this route.
 let stage2Invocation=null,stage2PassiveRuntime=null,stage2PassiveId=null;
-function stage2Paid(w,j){try{return postGrowthScope()&&j?.stage2?.v===1&&j.stage2.ordinal===2&&j.stage2.respec===false&&j.stage2.plan==='D49-EU8-PRESERVE'&&autoReceiptUUID(j.stage2.grantId)&&/^[a-f0-9]{64}$/.test(j.stage2.proofSeedHash)&&j.before===563&&j.after===570&&j.paidReceipt?.ok===true&&j.paidReceipt.paidEvents===1&&j.paidReceipt.deltaCount===7&&j.paidReceipt.positiveBoth===true&&j.verifiedNativeSave===true&&j.p67Before?.respec===false&&j.paidAfter?.origin===p0Origin(w.player)&&j.paidAfter?.slot===w.GameStorage.currentSlot&&w.ExpansionPack.enslavedPack.isBought===true&&JSON.stringify(w.player.records.recentEndgames.map(a=>a.map(String)))===JSON.stringify(j.paidAfter.history);}catch(_){return false;}}
+function stage2Paid(w,j){try{return postGrowthScope()&&j?.stage2?.v===1&&j.stage2.ordinal===2&&j.stage2.respec===false&&[STAGE2_PLAN_LEGACY,STAGE2_PLAN_EFFARIG2,STAGE2_PLAN_TRIPLE].includes(j.stage2.plan)&&autoReceiptUUID(j.stage2.grantId)&&/^[a-f0-9]{64}$/.test(j.stage2.proofSeedHash)&&j.before===563&&j.after===570&&j.paidReceipt?.ok===true&&j.paidReceipt.paidEvents===1&&j.paidReceipt.deltaCount===7&&j.paidReceipt.positiveBoth===true&&j.verifiedNativeSave===true&&j.p67Before?.respec===false&&j.paidAfter?.origin===p0Origin(w.player)&&j.paidAfter?.slot===w.GameStorage.currentSlot&&w.ExpansionPack.enslavedPack.isBought===true&&JSON.stringify(w.player.records.recentEndgames.map(a=>a.map(String)))===JSON.stringify(j.paidAfter.history);}catch(_){return false;}}
 // Stage2 offline safety: original native bulk DMD can award unpaid levels when its effective wallet is stale.
 // Record the initial native preferences, keep unsafe native actors off in the game save, and replace enabled DMD with exact paid source operations.
 const STAGE2_DMD_AUTOS=[['darkMatterDims','darkMatterDims'],['darkMatterDimsAscension','ascension'],['annihilation','annihilation']];
@@ -6816,7 +6860,7 @@ async function autoEntryCapture(w){
  const q=w.player,g=q.celestials.pelle,C=w.Currency,S=w.GameStorage;const profileHash=await autoEntryHash([g.rebuyables,Array.from(q.breakEternityRebuyables),Array.from(q.breakEternityUpgrades),Array.from(q.endgameMasteries.masteries),Array.from(q.endgameMasteries.permanentMasteries),g.divinities,g.galaxyGenerator.phase,Array.from(g.upgrades??[]),q.endgame.rebuyables,q.endgame.upgradeBits,autoEntryNativeSets(q.endgame),[q.endgameMasteries.ggBought,q.endgameMasteries.cpBought,q.endgameMasteries.dpBought,String(q.endgameMasteries.skills)],w.Glyphs.active.map(v=>v?[v.id,v.type,String(v.level),v.strength]:null),w.Tesseracts.bought,w.Tesseracts.effectiveCount,w.PelleRifts.all.map(v=>v.reducedTo),w.Alpha.isDestroyed===true]);
  const paidHistoryHash=await autoEntryHash(q.records.recentEndgames.map(a=>a.map(String)));
  const gate=autoNativeEntryGate(w,q),j=readResetJournal();
- return {priorPaidBefore:j?.before,priorPaidAfter:j?.after,priorPaidEvents:j?.paidReceipt?.paidEvents,priorPaidVerified:j?.verifiedNativeSave===true&&j?.paidReceipt?.ok===true,masteryPreserveReady:stage2PriorReady(w,q,j),EU8:w.EndgameUpgrade(8).isBought===true,D49:w.PelleDestructionUpgrade.singularityMilestones.isBought===true,eligible:gate,owner:window.__AD_EE35_TAB_GATE__==='owner',nativeSaveReady:S.canSave()===true,noOtherAction:gate,recoveryReady:w.Pelle.isDoomed===true&&g.galaxyGenerator.phase===5&&w.ImaginaryUpgrade(25).isBought===true&&w.PelleRifts.all.every(r=>r.reducedTo>=2),fault:!!p0HookFault,count:q.endgames,origin:p0Origin(q),slot:S.currentSlot,profileHash,paidHistoryHash,AM:String(C.antimatter.value),quoteCP:String(w.gainedCelestialPoints()),quoteDP:String(w.gainedDoomedParticles()),heldCP:String(C.celestialPoints.value),heldDP:String(C.doomedParticles.value)};
+ return {priorPaidBefore:j?.before,priorPaidAfter:j?.after,priorPaidEvents:j?.paidReceipt?.paidEvents,priorPaidVerified:j?.verifiedNativeSave===true&&j?.paidReceipt?.ok===true,masteryPreserveReady:stage2PriorReady(w,q,j),EU8:w.EndgameUpgrade(8).isBought===true,D49:w.PelleDestructionUpgrade.singularityMilestones.isBought===true,D48:w.PelleDestructionUpgrade.specialGlyphEffects.isBought===true,A20:w.PelleAlchemyUpgrade.alchemyReality.isBought===true,eligible:gate,owner:window.__AD_EE35_TAB_GATE__==='owner',nativeSaveReady:S.canSave()===true,noOtherAction:gate,recoveryReady:w.Pelle.isDoomed===true&&g.galaxyGenerator.phase===5&&w.ImaginaryUpgrade(25).isBought===true&&w.PelleRifts.all.every(r=>r.reducedTo>=2),fault:!!p0HookFault,count:q.endgames,origin:p0Origin(q),slot:S.currentSlot,profileHash,paidHistoryHash,AM:String(C.antimatter.value),quoteCP:String(w.gainedCelestialPoints()),quoteDP:String(w.gainedDoomedParticles()),heldCP:String(C.celestialPoints.value),heldDP:String(C.doomedParticles.value)};
 }
 function autoSameProtected(a,b){return a.origin===b.origin&&a.slot===b.slot&&a.count===b.count&&a.profileHash===b.profileHash&&a.paidHistoryHash===b.paidHistoryHash&&a.heldCP===b.heldCP&&a.heldDP===b.heldDP;}
 function autoEntryAdapter(w){
@@ -6835,10 +6879,10 @@ function autoEntryAdapter(w){
    const fresh=await autoEntryCapture(w);if(!checkGrant(grant,fresh,x=>p0D(w,x),Date.now()).allow||!autoSameProtected(st,fresh)||!autoNativeEntryGate(w,w.player)||!p0InstallObserver(w))throw Error('auto-entry boundary mismatch');
    const p=w.player,CP=p0D(w,w.gainedCelestialPoints()),DP=p0D(w,w.gainedDoomedParticles());if(p0D(w,w.Currency.antimatter.value).lt(grant.amMin)||p0D(w,w.Currency.antimatter.value).gt(grant.amMax)||CP.lt(grant.quoteMin.quoteCP)||CP.gt(grant.quoteMax.quoteCP)||DP.lt(grant.quoteMin.quoteDP)||DP.gt(grant.quoteMax.quoteDP))throw Error('auto-entry reward envelope changed');
    // Exact native Shift+N / mastery checkbox behavior: respec flag, then ordinary hotkey.
-   const second=grant.policy===SECOND_ENTRY_POLICY;if(second){if(!stage2PriorReady(w,p,readResetJournal())||p.endgame.respec!==false||!p0ObserveAllowed(w,p))throw Error('second entry preserve gate');stage2Invocation={v:1,ordinal:2,respec:false,plan:'D49-EU8-PRESERVE',grantId:grant.id,proofSeedHash:grant.seedHash};}else{try{p.endgame.respec=true;p0Save(w);if(p.endgame.respec!==true||!p0ObserveAllowed(w,p))throw Error('auto-entry respec readback');}catch(e){if(w.player===p&&p.endgames===st.count){p.endgame.respec=false;try{p0Save(w);}catch(_){}}throw e;}}
+   const second=grant.policy===SECOND_ENTRY_POLICY;if(second){if(!stage2PriorReady(w,p,readResetJournal())||p.endgame.respec!==false||!p0ObserveAllowed(w,p))throw Error('second entry preserve gate');stage2Invocation={v:1,ordinal:2,respec:false,plan:stage2PlanId(grant.planId),grantId:grant.id,proofSeedHash:grant.seedHash};}else{try{p.endgame.respec=true;p0Save(w);if(p.endgame.respec!==true||!p0ObserveAllowed(w,p))throw Error('auto-entry respec readback');}catch(e){if(w.player===p&&p.endgames===st.count){p.endgame.respec=false;try{p0Save(w);}catch(_){}}throw e;}}
    let returned;try{returned=w.Endgame.hotkeyReset();}finally{stage2Invocation=null;}const j=readResetJournal();
    if(returned!==true||j?.status!=='confirmed'||j?.paidBefore?.count!==st.count||j?.paidAfter?.count!==w.player.endgames||j?.paidAfter?.slot!==st.slot||j?.paidAfter?.origin!==st.origin||j.p67Before?.respec!==!second||!p0ReceiptDiskMatches(w,j.paidAfter)||!p0ReceiptLiveMatches(w,j.paidAfter))throw Error('auto-entry native receipt mismatch');
-   const held=p0Held(w,p0Read(localStorage,p0LaneKey(w,j,'handoff')));return {verifiedSave:j.verifiedNativeSave===true,paidReceipt:j.paidReceipt,paidEvents:1,count:w.player.endgames,respec:!second,stage2ReceiptBound:second&&stage2Paid(w,j)&&j.stage2.grantId===grant.id,recoveryHandoff:held,receiptId:j.p0ReceiptId};
+   const held=p0Held(w,p0Read(localStorage,p0LaneKey(w,j,'handoff')));return {verifiedSave:j.verifiedNativeSave===true,paidReceipt:j.paidReceipt,paidEvents:1,count:w.player.endgames,respec:!second,stage2ReceiptBound:second&&stage2Paid(w,j)&&j.stage2.grantId===grant.id&&j.stage2.plan===stage2PlanId(grant.planId),recoveryHandoff:held,receiptId:j.p0ReceiptId};
   }
  };
 }
@@ -7107,7 +7151,7 @@ function postGrowthEmbeddedFactoryReview(w,p,j,storage){
    const raw=w.GameSaveSerializer.serialize({current:w.GameStorage.currentSlot,saves:w.GameStorage.saves});
    const arm={dpOrder:'skills',cpOrder:'eu',masteryOrder:'permanent',resourceMode:'all',glyphCounts:[6,0,0,0,0],...(second?{singTarget:120}:{}),resets:'armOnly',expanded:false,remThreshold:.10,cooldown:180000,purchaseEvery:5000,purchaseBudget:5,injectLoss:false,reserveDPHigh:true};
    const paidGuard=()=>{try{const x=readResetJournal();return postGrowthScope()&&w.player===p&&(second?stage2CountOK(w,p,x):p.endgames===j.after)&&x?.status==='confirmed'&&typeof j.p0ReceiptId==='string'&&j.p0ReceiptId.length>0&&x.p0ReceiptId===j.p0ReceiptId&&j.p67Before?.respec===!second&&x.verifiedNativeSave===true&&p0Equal(x.paidAfter.history,j.paidAfter.history)&&roadmapRecoveryGuard(w,p);}catch(_){return false;}};
-   if(second){arm.dmdBudget=3;arm.dmdTick=()=>stage2DMDChecked(w,p,paidGuard,storage,x=>record('roadmap_stage2_dmd',x));arm.dmdReceiptSafe=()=>{try{const k=roadmapLaitelaScope(w,p,'dmd'),r=k&&p0Read(storage,k);return !!k&&paidGuard()&&stage2DMDManaged(w,j,storage)&&(!r||r.phase==='done');}catch(_){return false;}};}
+   if(second){arm.stage2RealityEligible=()=>{const x=readResetJournal();return paidGuard()&&stage2RealityAllocationReady(w,x,storage);};arm.stage2RealityReceipt=g=>{if(!arm.stage2RealityEligible())throw Error('native Reality allocation gate');record('roadmap_stage2_reality_native',{...g,plan:readResetJournal().stage2.plan,protection:true});};arm.dmdBudget=3;arm.dmdTick=()=>stage2DMDChecked(w,p,paidGuard,storage,x=>record('roadmap_stage2_dmd',x));arm.dmdReceiptSafe=()=>{try{const k=roadmapLaitelaScope(w,p,'dmd'),r=k&&p0Read(storage,k);return !!k&&paidGuard()&&stage2DMDManaged(w,j,storage)&&(!r||r.phase==='done');}catch(_){return false;}};}
    return createLabPostRecoveryController({raw,arm,evidence,guard:paidGuard});
   });
   if(z.state!=='done'||!z.restored)throw Error('embedded factory lease '+z.state);
@@ -7427,7 +7471,7 @@ const PANEL_PREF='AD-Integrated-v41-panel';let panelPref={collapsed:false,detail
 function storePanel(){try{localStorage.setItem(PANEL_PREF,JSON.stringify(panelPref));}catch(e){}}
 function fmtSecs(ms){if(!Number.isFinite(ms))return '계산 중';const sec=Math.max(0,Math.ceil(ms/1000));return Math.floor(sec/60)+'분 '+sec%60+'초';}
 function ui(){let el=document.getElementById('ad-integrated-control');if(!el){el=document.createElement('div');el.id='ad-integrated-control';el.style.cssText='position:fixed;right:16px;bottom:16px;z-index:2147483647;background:#202630;color:#e6edf3;padding:10px;border:1px solid #58a6ff;border-radius:8px;font:600 12px/1.5 sans-serif;width:310px;max-width:90vw;box-sizing:border-box;overflow-wrap:anywhere;';
- const head=document.createElement('div');head.id='ad41-head';head.style.cssText='display:flex;justify-content:space-between;cursor:move;touch-action:none;user-select:none;';const title=document.createElement('span');title.textContent='AD Endgame v4.3.52';title.setAttribute('title','자동 성장 · 이득 기반 아마겟돈');head.appendChild(title);const collapse=document.createElement('button');collapse.id='ad41-collapse';collapse.type='button';collapse.addEventListener('click',()=>{panelPref.collapsed=!panelPref.collapsed;storePanel();ui();});head.appendChild(collapse);el.appendChild(head);
+ const head=document.createElement('div');head.id='ad41-head';head.style.cssText='display:flex;justify-content:space-between;cursor:move;touch-action:none;user-select:none;';const title=document.createElement('span');title.textContent='AD Endgame v4.3.53';title.setAttribute('title','자동 성장 · 이득 기반 아마겟돈');head.appendChild(title);const collapse=document.createElement('button');collapse.id='ad41-collapse';collapse.type='button';collapse.addEventListener('click',()=>{panelPref.collapsed=!panelPref.collapsed;storePanel();ui();});head.appendChild(collapse);el.appendChild(head);
  const txt=document.createElement('div');txt.id='ad-integrated-status';txt.style.whiteSpace='pre-line';el.appendChild(txt);
  const body=document.createElement('div');body.id='ad41-body';el.appendChild(body);const more=document.createElement('button');more.id='ad41-more';more.type='button';more.addEventListener('click',()=>{panelPref.detail=!panelPref.detail;storePanel();ui();});body.appendChild(more);const detail=document.createElement('div');detail.id='ad41-detail';detail.style.cssText='white-space:pre-wrap;font-weight:400;max-height:210px;overflow:auto;margin:4px 0;';body.appendChild(detail);
  const controls=document.createElement('div');controls.style.cssText='display:flex;gap:5px;flex-wrap:wrap;margin-top:6px;';body.appendChild(controls);
@@ -10977,13 +11021,13 @@ function postDarkMatterTick(){
         // No removal, replacement, deletion, sacrifice or inventory sorting in this preview.
         if (!G || !Number.isSafeInteger(G.activeSlotCount) || G.activeSlotCount<=0 || P.isDisabled('glyphs')) return;
         if (!Array.isArray(G.active)||!Array.isArray(G.inventory)) return;
-        const desired=preferred ?? (w.PelleStrikes.eternity.hasStrike ? ['infinity','power','replication','time'] : ['infinity','power','replication']);
+        const baseDesired=preferred ?? (w.PelleStrikes.eternity.hasStrike ? ['infinity','power','replication','time'] : ['infinity','power','replication']);const effarigEligible=stage2EffarigAllocationReady(w,readResetJournal())&&w.PelleDestructionUpgrade.specialGlyphEffects.canBeApplied===true&&!P.isGlyphTypeDisabled('effarig');const nativeMax=w.Achievement(196).isUnlocked&&!w.player.disablePostReality?2:1;const targetEffarig=effarigEligible?nativeMax:0;const desired=[...baseDesired,...Array(targetEffarig).fill('effarig')];
         for (const type of desired) {
-            if (G.active.some(g=>g?.type===type) || P.isGlyphTypeDisabled(type)) continue;
+            if (P.isGlyphTypeDisabled(type) || (type==='effarig'?G.active.filter(g=>g?.type===type).length>=targetEffarig:G.active.some(g=>g?.type===type))) continue;
             const slot=G.active.findIndex((g,i)=>i<G.activeSlotCount && g===null);
             if (slot<0) break;
             const g=G.inventory.filter(g=>g?.type===type&&g.idx>=G.protectedSlots).reduce((best,g)=>!best||cmp(g.level,'gt',best.level)?g:best,null);
-            if (g) { call(G,'equip',g,slot); if (G.active[slot]!==g) break; roadmapGlyphOwned(w,g,slot); }
+            if (g) { if(type==='effarig'){if(G.active[slot]!==null||!effarigEligible||g.idx<G.protectedSlots||!stage2EffarigAllocationReady(w,readResetJournal()))throw Error('stage2 native empty slot gate');const C=w.Currency,effects=['effarigrm','effarigglyph','effarigblackhole','effarigachievement','effarigforgotten','effarigdimensions','effarigantimatter'];const snapshot=()=>({count:w.player.endgames,CP:String(C.celestialPoints.value),DP:String(C.doomedParticles.value),AM:String(C.antimatter.value),history:JSON.stringify(w.player.records.recentEndgames.map(a=>a.map(String))),ids:[...G.active.filter(Boolean),...G.inventory.filter(Boolean)].map(x=>x.id).sort((a,b)=>a-b).join(','),effects:effects.map(k=>String(w.getAdjustedGlyphEffect(k)))});const before=snapshot();call(G,'equip',g,slot);if(G.active[slot]!==g)throw Error('stage2 native Effarig equip failed');const after=snapshot();stage2EffarigNativeReceipt(w,g,slot,before,after);}else{call(G,'equip',g,slot);if(G.active[slot]!==g)break;}roadmapGlyphOwned(w,g,slot); }
         }
     }
     // Phase 2: use native purchase/strike checks, no direct currency or record changes.
@@ -11741,7 +11785,7 @@ function postDarkMatterTick(){
 
 // Independent recovery health signal. This reports runtime readiness, not game-strategy correctness.
 const AD_RECOVERY_HEALTH_KEY='__AD_RECOVERY_HEALTH_V1__';
-const AD_RECOVERY_SCRIPT_VERSION='4.3.52';
+const AD_RECOVERY_SCRIPT_VERSION='4.3.53';
 const AD_RECOVERY_TRIAL_HOLD=(()=>{try{return sessionStorage.getItem('AD_RECOVERY_TRIAL_HOLD')==='1';}catch(e){return false;}})();
 const adRecoveryStartedAt=Date.now();
 let adRecoveryReadySamples=0;
@@ -12273,7 +12317,7 @@ const __adLocalPreview=(function installReadOnlyPreview() {
   /* AD growth advisor v0.1.0. READ-ONLY research; no game mutation, network, or deployment. */
 (function(root){
 'use strict';
-const VERSION='ad-advisor/0.1.0', BUILD='4e0f216870eb2551446e79f228b1f6ceacd4701d', SCRIPT='4.3.52';
+const VERSION='ad-advisor/0.1.0', BUILD='4e0f216870eb2551446e79f228b1f6ceacd4701d', SCRIPT='4.3.53';
 const GG=['additive','multiplicative','antimatterMult','IPMult','EPMult','RSMult','DTMult','remnantPow','exponential','superExponential'];
 const BEU=['antimatterDimensionPow','infinityDimensionPow','timeDimensionPow','replicantiIntervalPow','tachyonParticlePow','galaxyScaleDelay','infinityPowerConversion','epMultiplierDelay','replicantiGalaxyPower','dilatedTimeMultiplier','doubleIPUncap','tgThresholdUncap','tesseractMultiplier','glyphSacrificeUncap','glyphSlotImprovement'];
 const RESOURCE=['AM','IP','EP','CP','DP','RS','DT','TP','remnants','gg','ggRate','generated','spent','quoteCP','quoteDP'];
