@@ -575,7 +575,20 @@ function roadmapDilation(w,p,guard,counts){
   for(let i=0;i<Glyphs.activeSlotCount;i++){if(Glyphs.active[i]!==null)continue;const g=pool('power')[0];if(!g)break;const id=g.id;Glyphs.equip(g,i);if(Glyphs.active[i]!==g)throw Error('native glyph equip failed');receipt.push({seconds:(now-start)/1000+600,cat:'glyph',id:String(id),cost:'0',old:0,next:1});check();}
  }
 
- function extraLog(key,b,a){if(JSON.stringify(b)===JSON.stringify(a))return;extraStats[key]=(extraStats[key]??0)+1;if(extraExamples.length<100)extraExamples.push({s:(now-start)/1000+600,key,b,a});}
+ // REVIEW ONLY: verified source guard for user-requested native dilation auto purchase.
+// Runs only under the existing post-recovery protected lease, never as part of ordinary entry.
+function reinforceDilationAutobuyersReview(){
+ const before=[player.auto.dilationUpgrades.isActive,...player.auto.dilationUpgrades.all.map(x=>x.isActive)];
+ if(!Pelle.isDoomed||player.disablePostReality||!Perk.bypassTGReset.isBought||!PellePerkUpgrade.perkTGR.canBeApplied)return false;
+ const access=Autobuyer.dilationUpgrade,all=[1,2,3].map(i=>access(i));
+ if(all.some(x=>x.isUnlocked!==true))return false;
+ if(access.isActive!==true)access.isActive=true;
+ for(const a of all)if(a.isActive!==true)a.isActive=true;
+ const after=[player.auto.dilationUpgrades.isActive,...player.auto.dilationUpgrades.all.map(x=>x.isActive)];
+ if(after.some(x=>x!==true))throw Error('dilation autobuyer native readback');
+ extraLog('dilation-autobuyer-verified',before,after);return before.some(x=>x!==true);
+}
+function extraLog(key,b,a){if(JSON.stringify(b)===JSON.stringify(a))return;extraStats[key]=(extraStats[key]??0)+1;if(extraExamples.length<100)extraExamples.push({s:(now-start)/1000+600,key,b,a});}
  const extraTS=[...Array.from({length:274},(_,i)=>TimeStudy(i+1)).filter(Boolean),TimeStudy.dilation,...[5,6,7,8].map(i=>TimeStudy.timeDimension(i)),TimeStudy.reality].filter(Boolean);
  function allDilation(){
   if(!PlayerProgress.dilationUnlocked())return;
@@ -671,7 +684,7 @@ function roadmapDilation(w,p,guard,counts){
   armOnce:async()=>{const n=resetEvents.length,b=bridge.stats().calls;await resetPolicy();if(resetEvents.length===n&&bridge.stats().calls===b)return {state:'not-executed',verified:true,reason:'native-deferred'};if(resetEvents.length!==n+1||bridge.stats().calls!==b+1)throw Error('scheduler reset receipt');return {state:'complete',verifiedSave:true,receipt:txResults.at(-1)};},
   nextOffer:async()=>{const f=sortedOffers()[0];return f?{id:signature(f),level:level(f),price:sd(f.cost),lane:stable,nativeUI:true,reserveOnly:arm.reserveDPHigh===true&&f.cur===C.doomedParticles&&f.cost.gte('1e50')}:null;},
   purchaseOne:async offer=>{const f=sortedOffers().find(x=>signature(x)===offer.id);if(!f||level(f)!==offer.level||sd(f.cost)!==offer.price)return {state:'not-executed',verified:true,reason:'offer-changed'};if(offer.reserveOnly===true){if(reserveMarker||arm.reserveDPHigh!==true||f.cur!==C.doomedParticles||f.cost.lt('1e50'))throw Error('reserve scope');const rawBefore=nativeSaveRaw(),dp=sd(C.doomedParticles.value),row={v:1,lane:stable,id:signature(f),cost:sd(f.cost),DP:dp,at:now,noNativeReplay:true};const body=JSON.stringify(row);localStorage.setItem(reserveKey,body);if(localStorage.getItem(reserveKey)!==body||nativeSaveRaw()!==rawBefore||sd(C.doomedParticles.value)!==dp)throw Error('reserve readback');reserveMarker=row;return {state:'reserved',verified:true,noNativeReplay:true,receipt:row.id};}const n=ledger.rows.length;await buy(f);if(ledger.rows.length!==n+1||ledger.pending)throw Error('scheduler native purchase receipt');return {state:'complete',verifiedSave:true,receipt:ledger.rows.at(-1).id};},
-  reinforceOnce:async()=>{const before=nativeSaveRaw(),c=sd(C.celestialPoints.value),d=sd(C.doomedParticles.value);glyphEnhance();nativeReinforcement();expandedNative();check();if(sd(C.celestialPoints.value)!==c||sd(C.doomedParticles.value)!==d)throw Error('reinforce wallets');const after=nativeSaveRaw();return before===after?{state:'not-executed',verified:true}:{state:'complete',verifiedSave:true,receipt:'native-reinforce'};},
+  reinforceOnce:async()=>{const before=nativeSaveRaw(),c=sd(C.celestialPoints.value),d=sd(C.doomedParticles.value);glyphEnhance();nativeReinforcement();expandedNative();reinforceDilationAutobuyersReview();check();if(sd(C.celestialPoints.value)!==c||sd(C.doomedParticles.value)!==d)throw Error('reinforce wallets');const after=nativeSaveRaw();return before===after?{state:'not-executed',verified:true}:{state:'complete',verifiedSave:true,receipt:'native-reinforce'};},
   reconcileOnly:async()=>({verified:false,noNativeReplay:true,pending:true})
  };
  const controller=createPostGrowthScheduler(schedulerAdapter,{epochMs:5000,passBudget:arm.purchaseBudget??5});
@@ -7117,7 +7130,7 @@ const PANEL_PREF='AD-Integrated-v41-panel';let panelPref={collapsed:false,detail
 function storePanel(){try{localStorage.setItem(PANEL_PREF,JSON.stringify(panelPref));}catch(e){}}
 function fmtSecs(ms){if(!Number.isFinite(ms))return '계산 중';const sec=Math.max(0,Math.ceil(ms/1000));return Math.floor(sec/60)+'분 '+sec%60+'초';}
 function ui(){let el=document.getElementById('ad-integrated-control');if(!el){el=document.createElement('div');el.id='ad-integrated-control';el.style.cssText='position:fixed;right:16px;bottom:16px;z-index:2147483647;background:#202630;color:#e6edf3;padding:10px;border:1px solid #58a6ff;border-radius:8px;font:600 12px/1.5 sans-serif;width:310px;max-width:90vw;box-sizing:border-box;overflow-wrap:anywhere;';
- const head=document.createElement('div');head.id='ad41-head';head.style.cssText='display:flex;justify-content:space-between;cursor:move;touch-action:none;user-select:none;';const title=document.createElement('span');title.textContent='AD Endgame v4.3.49';title.setAttribute('title','자동 성장 · 이득 기반 아마겟돈');head.appendChild(title);const collapse=document.createElement('button');collapse.id='ad41-collapse';collapse.type='button';collapse.addEventListener('click',()=>{panelPref.collapsed=!panelPref.collapsed;storePanel();ui();});head.appendChild(collapse);el.appendChild(head);
+ const head=document.createElement('div');head.id='ad41-head';head.style.cssText='display:flex;justify-content:space-between;cursor:move;touch-action:none;user-select:none;';const title=document.createElement('span');title.textContent='AD Endgame v4.3.50';title.setAttribute('title','자동 성장 · 이득 기반 아마겟돈');head.appendChild(title);const collapse=document.createElement('button');collapse.id='ad41-collapse';collapse.type='button';collapse.addEventListener('click',()=>{panelPref.collapsed=!panelPref.collapsed;storePanel();ui();});head.appendChild(collapse);el.appendChild(head);
  const txt=document.createElement('div');txt.id='ad-integrated-status';txt.style.whiteSpace='pre-line';el.appendChild(txt);
  const body=document.createElement('div');body.id='ad41-body';el.appendChild(body);const more=document.createElement('button');more.id='ad41-more';more.type='button';more.addEventListener('click',()=>{panelPref.detail=!panelPref.detail;storePanel();ui();});body.appendChild(more);const detail=document.createElement('div');detail.id='ad41-detail';detail.style.cssText='white-space:pre-wrap;font-weight:400;max-height:210px;overflow:auto;margin:4px 0;';body.appendChild(detail);
  const controls=document.createElement('div');controls.style.cssText='display:flex;gap:5px;flex-wrap:wrap;margin-top:6px;';body.appendChild(controls);
@@ -11429,7 +11442,7 @@ function postDarkMatterTick(){
 
 // Independent recovery health signal. This reports runtime readiness, not game-strategy correctness.
 const AD_RECOVERY_HEALTH_KEY='__AD_RECOVERY_HEALTH_V1__';
-const AD_RECOVERY_SCRIPT_VERSION='4.3.49';
+const AD_RECOVERY_SCRIPT_VERSION='4.3.50';
 const AD_RECOVERY_TRIAL_HOLD=(()=>{try{return sessionStorage.getItem('AD_RECOVERY_TRIAL_HOLD')==='1';}catch(e){return false;}})();
 const adRecoveryStartedAt=Date.now();
 let adRecoveryReadySamples=0;
@@ -11961,7 +11974,7 @@ const __adLocalPreview=(function installReadOnlyPreview() {
   /* AD growth advisor v0.1.0. READ-ONLY research; no game mutation, network, or deployment. */
 (function(root){
 'use strict';
-const VERSION='ad-advisor/0.1.0', BUILD='4e0f216870eb2551446e79f228b1f6ceacd4701d', SCRIPT='4.3.49';
+const VERSION='ad-advisor/0.1.0', BUILD='4e0f216870eb2551446e79f228b1f6ceacd4701d', SCRIPT='4.3.50';
 const GG=['additive','multiplicative','antimatterMult','IPMult','EPMult','RSMult','DTMult','remnantPow','exponential','superExponential'];
 const BEU=['antimatterDimensionPow','infinityDimensionPow','timeDimensionPow','replicantiIntervalPow','tachyonParticlePow','galaxyScaleDelay','infinityPowerConversion','epMultiplierDelay','replicantiGalaxyPower','dilatedTimeMultiplier','doubleIPUncap','tgThresholdUncap','tesseractMultiplier','glyphSacrificeUncap','glyphSlotImprovement'];
 const RESOURCE=['AM','IP','EP','CP','DP','RS','DT','TP','remnants','gg','ggRate','generated','spent','quoteCP','quoteDP'];
